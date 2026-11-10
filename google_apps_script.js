@@ -239,6 +239,18 @@ function registrarNuevo() {
   
   colorearFlujoPrestamos();
   
+  // Actualizar lista desplegable del Asistente de Abonos si la pestaña existe
+  try {
+    var sheetAbonos = getSheetAbonos(ss);
+    if (sheetAbonos && sheetFlujo) {
+      var ruleId = SpreadsheetApp.newDataValidation()
+        .requireValueInRange(sheetFlujo.getRange("A2:A500"), true)
+        .setAllowInvalid(true)
+        .build();
+      sheetAbonos.getRange("C6").setDataValidation(ruleId);
+    }
+  } catch (e) {}
+
   SpreadsheetApp.getUi().alert(
     "✅ ¡Registro completado con éxito!\n\nParticipante: " + nombre
   );
@@ -342,8 +354,16 @@ function repararTodasLasFormulas() {
 function onEdit(e) {
   if (!e || !e.range) return;
   var sheet = e.range.getSheet();
-  if (sheet.getName() === "Flujo prestamos") {
+  var sheetName = sheet.getName().trim().toUpperCase();
+  if (sheetName === "FLUJO PRESTAMOS") {
     colorearFlujoPrestamos();
+  } else if (sheetName.indexOf("ABONO") !== -1) {
+    var row = e.range.getRow();
+    var col = e.range.getColumn();
+    // Si se modifican celdas de entrada clave en la columna C (C6, C18, C19, C20, C21)
+    if (col === 3 && (row === 6 || (row >= 18 && row <= 21))) {
+      simularAbonoEnAsistente(sheet);
+    }
   }
 }
 
@@ -411,6 +431,10 @@ function formatDateDDMMYYYY(d) {
 function onOpen() {
   var ui = SpreadsheetApp.getUi();
   ui.createMenu("⚡ Fondo Vecinos")
+    .addItem("💳 Abrir / Crear Asistente Abonos a Capital", "crearAsistenteAbonosExtraordinarios")
+    .addItem("🔄 Recalcular / Simular Asistente", "simularAbonoEnAsistente")
+    .addItem("🚀 Aplicar Abono a Capital (Desde Asistente)", "aplicarAbonoExtraordinario")
+    .addSeparator()
     .addItem("🔘 Aplicar Liquidación a Resumen General (C23)", "aplicarLiquidacionAResumen")
     .addSeparator()
     .addItem("🔄 Actualizar Amortizaciones Anteriores al Sistema Francés",
@@ -869,3 +893,794 @@ function cleanPersonNameHelper(nameStr) {
   s = s.replace(regexLimpieza, "");
   return s.replace(/\s+/g, " ").trim();
 }
+
+// ============================================================================
+// 🏛️ ASISTENTE Y SIMULADOR DE ABONOS A CAPITAL
+// ============================================================================
+
+/**
+ * OBTENER LA PESTAÑA DE ASISTENTE DE ABONOS DE FORMA INTELIGENTE
+ * Soporta 'ABONOS A CAPITAL', 'ABONOS EXTRAORDINARIOS' o cualquier nombre que contenga 'ABONO'.
+ */
+function getSheetAbonos(ss) {
+  if (!ss) return null;
+  var s = getSheetFlexible(ss, "ABONOS A CAPITAL");
+  if (s) return s;
+  s = getSheetFlexible(ss, "ABONOS EXTRAORDINARIOS");
+  if (s) return s;
+  var sheets = ss.getSheets();
+  for (var i = 0; i < sheets.length; i++) {
+    var nameUpper = sheets[i].getName().trim().toUpperCase();
+    if (nameUpper.indexOf("ABONO") !== -1) {
+      return sheets[i];
+    }
+  }
+  return null;
+}
+
+/**
+ * CREAR O ACTUALIZAR LA PESTAÑA DEL ASISTENTE DE ABONOS A CAPITAL
+ */
+function crearAsistenteAbonosExtraordinarios() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ui = SpreadsheetApp.getUi();
+  
+  var sheet = getSheetAbonos(ss);
+  if (!sheet) {
+    sheet = ss.insertSheet("ABONOS A CAPITAL");
+  }
+  
+  sheet.setTabColor("#047857");
+  sheet.clear();
+  sheet.clearFormats();
+  
+  // Ancho de columnas
+  sheet.setColumnWidth(1, 25);   // A: Margen
+  sheet.setColumnWidth(2, 270);  // B: Etiquetas entrada
+  sheet.setColumnWidth(3, 190);  // C: Valores entrada
+  sheet.setColumnWidth(4, 25);   // D: Espaciador
+  sheet.setColumnWidth(5, 170);  // E: Card A etiquetas
+  sheet.setColumnWidth(6, 130);  // F: Card A valores
+  sheet.setColumnWidth(7, 25);   // G: Espaciador
+  sheet.setColumnWidth(8, 170);  // H: Card B etiquetas
+  sheet.setColumnWidth(9, 130);  // I: Card B valores
+  sheet.setColumnWidth(10, 25);  // J: Margen
+  
+  // 1. Banner Principal
+  var banner = sheet.getRange("A1:I2");
+  banner.merge();
+  banner.setValue("🏛️ ASISTENTE DE ABONOS A CAPITAL — FONDO DE VECINOS");
+  banner.setBackground("#1e3a8a")
+    .setFontColor("#ffffff")
+    .setFontSize(13)
+    .setFontWeight("bold")
+    .setHorizontalAlignment("center")
+    .setVerticalAlignment("middle");
+  
+  var subBanner = sheet.getRange("A3:I3");
+  subBanner.merge();
+  subBanner.setValue("Simulador y Recálculo Dinámico de Créditos: Opción A (Reducir Plazo) vs. Opción B (Reducir Cuota)");
+  subBanner.setBackground("#f1f5f9")
+    .setFontColor("#475569")
+    .setFontSize(10)
+    .setFontStyle("italic")
+    .setHorizontalAlignment("center")
+    .setVerticalAlignment("middle");
+  
+  // 2. Sección Entrada de Datos (B5:C15 y B17:C21)
+  var sheetFlujo = getSheetFlexible(ss, "FLUJO PRESTAMOS");
+
+  var hEntrada1 = sheet.getRange("B5:C5");
+  hEntrada1.merge().setValue("📋 1. DATOS DEL CRÉDITO ACTUAL");
+  hEntrada1.setBackground("#0f172a").setFontColor("#ffffff").setFontWeight("bold").setHorizontalAlignment("center");
+  
+  var labels1 = [
+    ["ID del Crédito (Escriba o elija el ID):", ""],
+    ["Socio / Deudor:", "=IFERROR(VLOOKUP(C6, 'FLUJO PRESTAMOS'!A:B, 2, FALSE), \"—\")"],
+    ["Tipo de Participante:", "=IFERROR(VLOOKUP(C6, 'FLUJO PRESTAMOS'!A:C, 3, FALSE), \"—\")"],
+    ["Monto Prestado Original:", "=IFERROR(VLOOKUP(C6, 'FLUJO PRESTAMOS'!A:D, 4, FALSE), 0)"],
+    ["Tasa de Interés Mensual:", "=IFERROR(VLOOKUP(C6, 'FLUJO PRESTAMOS'!A:E, 5, FALSE), 0)"],
+    ["Plazo Original (Meses):", "=IFERROR(VLOOKUP(C6, 'FLUJO PRESTAMOS'!A:F, 6, FALSE), 0)"],
+    ["Cuota Fija Mensual Actual:", "=IFERROR(VLOOKUP(C6, 'FLUJO PRESTAMOS'!A:G, 7, FALSE), 0)"],
+    ["Total Interés Proyectado Original:", "=IFERROR(VLOOKUP(C6, 'FLUJO PRESTAMOS'!A:H, 8, FALSE), 0)"],
+    ["Total Abonos Registrados Hoy:", "=IFERROR(VLOOKUP(C6, 'FLUJO PRESTAMOS'!A:J, 10, FALSE), 0)"],
+    ["Saldo Pendiente Actual:", "=IFERROR(VLOOKUP(C6, 'FLUJO PRESTAMOS'!A:K, 11, FALSE), 0)"]
+  ];
+  sheet.getRange(6, 2, 10, 2).setValues(labels1);
+  
+  // Regla desplegable para C6 con todos los IDs actuales y futuros (hasta 500 créditos)
+  if (sheetFlujo) {
+    var ruleId = SpreadsheetApp.newDataValidation()
+      .requireValueInRange(sheetFlujo.getRange("A2:A500"), true)
+      .setAllowInvalid(true)
+      .build();
+    sheet.getRange("C6").setDataValidation(ruleId);
+  }
+  
+  // Estilo sección 1
+  sheet.getRange("B6:B15").setFontWeight("bold").setFontColor("#1e293b").setBackground("#f8fafc");
+  sheet.getRange("C6").setBackground("#fef08a").setFontWeight("bold").setFontSize(12).setHorizontalAlignment("center");
+  sheet.getRange("C7:C8").setBackground("#f8fafc").setFontWeight("bold").setFontColor("#0f172a");
+  sheet.getRange("C9").setNumberFormat("$#,##0");
+  sheet.getRange("C10").setNumberFormat("0.0%");
+  sheet.getRange("C11").setNumberFormat("0");
+  sheet.getRange("C12:C15").setNumberFormat("$#,##0");
+  sheet.getRange("B5:C15").setBorder(true, true, true, true, true, true, "#cbd5e1", SpreadsheetApp.BorderStyle.SOLID);
+  
+  // Sección 2: Pago extraordinario
+  var hEntrada2 = sheet.getRange("B17:C17");
+  hEntrada2.merge().setValue("💳 2. REGISTRAR PAGO EXTRAORDINARIO");
+  hEntrada2.setBackground("#0f172a").setFontColor("#ffffff").setFontWeight("bold").setHorizontalAlignment("center");
+  
+  var labels2 = [
+    ["Número de Cuota en que se abona:", 1],
+    ["Valor TOTAL Pagado (Cuota + Extra):", 500000],
+    ["Fecha del Pago (DD/MM/AAAA):", Utilities.formatDate(new Date(), getSafeTimeZone(), "dd/MM/yyyy")],
+    ["Opción Elegida por el Cliente:", "Opción A: Reducir Plazo (Mantener Cuota)"]
+  ];
+  sheet.getRange(18, 2, 4, 2).setValues(labels2);
+  
+  sheet.getRange("B18:B21").setFontWeight("bold").setFontColor("#1e293b").setBackground("#f8fafc");
+  sheet.getRange("C18").setBackground("#fef08a").setFontWeight("bold").setHorizontalAlignment("center");
+  sheet.getRange("C19").setBackground("#fef08a").setFontWeight("bold").setFontSize(12).setHorizontalAlignment("right").setNumberFormat("$#,##0");
+  sheet.getRange("C20").setBackground("#fef08a").setHorizontalAlignment("center");
+  sheet.getRange("C21").setBackground("#dbeafe").setFontWeight("bold").setFontColor("#1e40af");
+  
+  // Regla desplegable para C21
+  var ruleOpcion = SpreadsheetApp.newDataValidation()
+    .requireValueInList([
+      "Opción A: Reducir Plazo (Mantener Cuota)",
+      "Opción B: Reducir Cuota (Mantener Plazo)"
+    ], true)
+    .setAllowInvalid(false)
+    .build();
+  sheet.getRange("C21").setDataValidation(ruleOpcion);
+  sheet.getRange("B17:C21").setBorder(true, true, true, true, true, true, "#cbd5e1", SpreadsheetApp.BorderStyle.SOLID);
+  
+  // 3. Tarjetas Comparativas (Cols E a I)
+  var hCardA = sheet.getRange("E5:F5");
+  hCardA.merge().setValue("🅰️ ESCENARIO A: REDUCIR PLAZO");
+  hCardA.setBackground("#1e40af").setFontColor("#ffffff").setFontWeight("bold").setHorizontalAlignment("center");
+  
+  var hCardB = sheet.getRange("H5:I5");
+  hCardB.merge().setValue("🅱️ ESCENARIO B: REDUCIR CUOTA");
+  hCardB.setBackground("#065f46").setFontColor("#ffffff").setFontWeight("bold").setHorizontalAlignment("center");
+  
+  var cardALabels = [
+    ["Cuota Mensual:", "Se mantiene"],
+    ["Nuevo Plazo Total:", "—"],
+    ["Meses que se ahorra:", "—"],
+    ["Nuevo Total Intereses:", "—"],
+    ["AHORRO EN INTERESES:", "—"]
+  ];
+  sheet.getRange(6, 5, 5, 2).setValues(cardALabels);
+  sheet.getRange("E6:E10").setFontWeight("bold").setBackground("#f8fafc").setFontColor("#1e293b");
+  sheet.getRange("F6:F10").setHorizontalAlignment("right").setFontWeight("bold");
+  sheet.getRange("E10:F10").setBackground("#dbeafe").setFontColor("#1e40af").setFontSize(11);
+  sheet.getRange("E5:F10").setBorder(true, true, true, true, true, true, "#93c5fd", SpreadsheetApp.BorderStyle.SOLID);
+  
+  var tagA = sheet.getRange("E11:F11");
+  tagA.merge().setValue("🎯 Ideal para salir antes de la deuda y pagar menos intereses.");
+  tagA.setBackground("#eff6ff").setFontColor("#1e40af").setFontSize(9).setFontStyle("italic").setHorizontalAlignment("center");
+  
+  var cardBLabels = [
+    ["Plazo Total:", "Se mantiene"],
+    ["Nueva Cuota Mensual:", "—"],
+    ["Ahorro mensual cuota:", "—"],
+    ["Nuevo Total Intereses:", "—"],
+    ["AHORRO EN INTERESES:", "—"]
+  ];
+  sheet.getRange(6, 8, 5, 2).setValues(cardBLabels);
+  sheet.getRange("H6:H10").setFontWeight("bold").setBackground("#f8fafc").setFontColor("#1e293b");
+  sheet.getRange("I6:I10").setHorizontalAlignment("right").setFontWeight("bold");
+  sheet.getRange("H10:I10").setBackground("#d1fae5").setFontColor("#065f46").setFontSize(11);
+  sheet.getRange("H5:I10").setBorder(true, true, true, true, true, true, "#6ee7b7", SpreadsheetApp.BorderStyle.SOLID);
+  
+  var tagB = sheet.getRange("H11:I11");
+  tagB.merge().setValue("🎯 Ideal para pagar una cuota mensual más baja y tener liquidez.");
+  tagB.setBackground("#ecfdf5").setFontColor("#065f46").setFontSize(9).setFontStyle("italic").setHorizontalAlignment("center");
+  
+  // 4. Mensaje para WhatsApp
+  var hWa = sheet.getRange("E13:I13");
+  hWa.merge().setValue("📢 MENSAJE DE PROPUESTA PARA WHATSAPP (COPIAR Y ENVIAR AL SOCIO)");
+  hWa.setBackground("#0f172a").setFontColor("#ffffff").setFontWeight("bold").setHorizontalAlignment("center");
+  
+  var bodyWa = sheet.getRange("E14:I21");
+  bodyWa.merge();
+  bodyWa.setValue("Ingrese un ID de crédito en C6 para simular la propuesta automáticamente...");
+  bodyWa.setBackground("#f8fafc").setFontColor("#334155").setFontSize(9.5).setWrap(true).setVerticalAlignment("top");
+  sheet.getRange("E13:I21").setBorder(true, true, true, true, true, true, "#cbd5e1", SpreadsheetApp.BorderStyle.SOLID);
+  
+  // 5. Botón / Indicador para aplicar
+  var bannerBtn = sheet.getRange("B23:I24");
+  bannerBtn.merge();
+  bannerBtn.setValue("👉 Para aplicar la opción elegida al crédito:\nMenú superior ⚡ Fondo Vecinos → 🚀 Aplicar Abono Extraordinario (Desde Asistente)");
+  bannerBtn.setBackground("#fef3c7").setFontColor("#92400e").setFontWeight("bold").setFontSize(11)
+    .setHorizontalAlignment("center").setVerticalAlignment("middle")
+    .setBorder(true, true, true, true, true, true, "#f59e0b", SpreadsheetApp.BorderStyle.SOLID_MEDIUM);
+  
+  // Buscar primer crédito activo para prellenar
+  if (sheetFlujo) {
+    var flujoData = sheetFlujo.getRange("A2:L" + Math.max(2, sheetFlujo.getLastRow())).getValues();
+    for (var i = 0; i < flujoData.length; i++) {
+      var idRow = flujoData[i][0];
+      var estadoRow = String(flujoData[i][11] || "").trim().toLowerCase();
+      if (idRow && estadoRow.indexOf("activo") !== -1) {
+        sheet.getRange("C6").setValue(idRow);
+        break;
+      }
+    }
+  }
+  
+  // Ejecutar simulación inicial
+  simularAbonoEnAsistente(sheet);
+  
+  ss.setActiveSheet(sheet);
+  ui.alert(
+    "✅ ¡Asistente de Abonos Extraordinarios Listo!\n\n" +
+    "1. Digite el ID del crédito en la celda C6.\n" +
+    "2. Digite la cuota y el valor pagado en C18 y C19.\n" +
+    "3. La simulación y el mensaje de WhatsApp se actualizan automáticamente.\n" +
+    "4. Cuando el cliente elija, use: Menú ⚡ Fondo Vecinos → 🚀 Aplicar Abono Extraordinario."
+  );
+}
+
+/**
+ * HELPER: CÁLCULO MATEMÁTICO DE AMORTIZACIÓN CON ABONO EXTRAORDINARIO (SISTEMA FRANCÉS)
+ */
+function calcularSimulacionAbono(monto, tasa, plazo, cuotaOrig, kCuota, pagoTotal) {
+  var saldo = monto;
+  var totalIntPagado = 0;
+  var cuotasHistorial = [];
+  
+  // Cuotas anteriores pagadas normalmente
+  for (var i = 1; i < kCuota; i++) {
+    var intI = saldo * tasa;
+    var abonoKI = cuotaOrig - intI;
+    saldo -= abonoKI;
+    totalIntPagado += intI;
+    cuotasHistorial.push({
+      cuota: i,
+      valor: cuotaOrig,
+      abonoK: abonoKI,
+      interes: intI,
+      saldo: Math.max(0, saldo)
+    });
+  }
+  
+  // Cuota k: pago extraordinario
+  var intK = saldo * tasa;
+  var abonoKTotal = pagoTotal - intK;
+  var saldoPost = Math.max(0, saldo - abonoKTotal);
+  totalIntPagado += intK;
+  cuotasHistorial.push({
+    cuota: kCuota,
+    valor: pagoTotal,
+    abonoK: abonoKTotal,
+    interes: intK,
+    saldo: saldoPost
+  });
+  
+  var intOriginal = (cuotaOrig * plazo) - monto;
+  
+  // OPCIÓN A: Mantener cuota fija original, reducir plazo
+  var saldoA = saldoPost;
+  var intA = totalIntPagado;
+  var scheduleA = cuotasHistorial.slice();
+  var cNumA = kCuota + 1;
+  while (saldoA > 1) {
+    var intCA = saldoA * tasa;
+    var cuotaRealA, abonoCA;
+    if ((cuotaOrig - intCA) >= saldoA) {
+      abonoCA = saldoA;
+      cuotaRealA = saldoA + intCA;
+      saldoA = 0;
+    } else {
+      abonoCA = cuotaOrig - intCA;
+      cuotaRealA = cuotaOrig;
+      saldoA -= abonoCA;
+    }
+    intA += intCA;
+    scheduleA.push({
+      cuota: cNumA,
+      valor: cuotaRealA,
+      abonoK: abonoCA,
+      interes: intCA,
+      saldo: Math.max(0, saldoA)
+    });
+    cNumA++;
+    if (cNumA > 120) break; // Salvaguarda
+  }
+  
+  var totalMesesA = scheduleA.length;
+  var ahorroMesesA = Math.max(0, plazo - totalMesesA);
+  var ahorroIntA = Math.max(0, intOriginal - intA);
+  
+  // OPCIÓN B: Mantener plazo restante original, reducir cuota
+  var saldoB = saldoPost;
+  var cuotasRestantesB = Math.max(0, plazo - kCuota);
+  var scheduleB = cuotasHistorial.slice();
+  var intB = totalIntPagado;
+  var cuotaNuevaB = 0;
+  
+  if (cuotasRestantesB > 0 && saldoB > 1) {
+    cuotaNuevaB = (tasa > 0)
+      ? (saldoB * tasa) / (1 - Math.pow(1 + tasa, -cuotasRestantesB))
+      : (saldoB / cuotasRestantesB);
+    
+    for (var j = kCuota + 1; j <= plazo; j++) {
+      var intCB = saldoB * tasa;
+      var abonoCB = (j === plazo) ? saldoB : (cuotaNuevaB - intCB);
+      saldoB = (j === plazo) ? 0 : (saldoB - abonoCB);
+      intB += intCB;
+      scheduleB.push({
+        cuota: j,
+        valor: (j === plazo) ? (abonoCB + intCB) : cuotaNuevaB,
+        abonoK: abonoCB,
+        interes: intCB,
+        saldo: Math.max(0, saldoB)
+      });
+    }
+  }
+  
+  var ahorroCuotaMensualB = Math.max(0, cuotaOrig - cuotaNuevaB);
+  var ahorroIntB = Math.max(0, intOriginal - intB);
+  
+  return {
+    monto: monto,
+    tasa: tasa,
+    plazoOrig: plazo,
+    cuotaOrig: cuotaOrig,
+    kCuota: kCuota,
+    pagoTotal: pagoTotal,
+    intK: intK,
+    abonoKTotal: abonoKTotal,
+    saldoPost: saldoPost,
+    intOriginal: intOriginal,
+    optA: {
+      totalMeses: totalMesesA,
+      ahorroMeses: ahorroMesesA,
+      totalInteres: intA,
+      ahorroInteres: ahorroIntA,
+      schedule: scheduleA
+    },
+    optB: {
+      totalMeses: plazo,
+      cuotasRestantes: cuotasRestantesB,
+      nuevaCuota: cuotaNuevaB,
+      ahorroCuotaMensual: ahorroCuotaMensualB,
+      totalInteres: intB,
+      ahorroInteres: ahorroIntB,
+      schedule: scheduleB
+    }
+  };
+}
+
+/**
+ * RECALCULAR Y MOSTRAR LA SIMULACIÓN EN VIVO EN LA HOJA 'ABONOS EXTRAORDINARIOS'
+ */
+function simularAbonoEnAsistente(sheetOpt) {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheet = sheetOpt || getSheetAbonos(ss);
+  if (!sheet) return;
+  
+  var id = parseInt(sheet.getRange("C6").getValue());
+  if (isNaN(id) || id <= 0) return;
+  
+  var kCuota = parseInt(sheet.getRange("C18").getValue()) || 1;
+  var pagoTotal = parseFloat(sheet.getRange("C19").getValue()) || 0;
+  var fechaPago = sheet.getRange("C20").getValue();
+  var opcionElegida = String(sheet.getRange("C21").getValue() || "").trim();
+  
+  var sheetFlujo = getSheetFlexible(ss, "FLUJO PRESTAMOS");
+  if (!sheetFlujo) return;
+  
+  var lastRowFlujo = sheetFlujo.getLastRow();
+  if (lastRowFlujo < 2) return;
+  
+  var flujoData = sheetFlujo.getRange(2, 1, lastRowFlujo - 1, 12).getValues();
+  var matched = null;
+  
+  for (var i = 0; i < flujoData.length; i++) {
+    if (parseInt(flujoData[i][0]) === id) {
+      var rawTasa = parseFloat(flujoData[i][4]) || 0;
+      matched = {
+        rowIdx: i + 2,
+        id: id,
+        nombre: String(flujoData[i][1] || "").trim(),
+        tipo: String(flujoData[i][2] || "").trim(),
+        monto: parseFloat(flujoData[i][3]) || 0,
+        tasa: (rawTasa > 1) ? (rawTasa / 100.0) : rawTasa,
+        plazo: parseInt(flujoData[i][5]) || 0,
+        cuota: parseFloat(flujoData[i][6]) || 0,
+        abonos: parseFloat(flujoData[i][9]) || 0,
+        estado: String(flujoData[i][11] || "").trim()
+      };
+      break;
+    }
+  }
+  
+  if (!matched || matched.monto <= 0 || matched.plazo <= 0) return;
+  
+  if (kCuota < 1) kCuota = 1;
+  if (kCuota > matched.plazo) kCuota = matched.plazo;
+  
+  var sim = calcularSimulacionAbono(
+    matched.monto,
+    matched.tasa,
+    matched.plazo,
+    matched.cuota,
+    kCuota,
+    pagoTotal
+  );
+  
+  // Actualizar Tarjeta Escenario A
+  sheet.getRange("F6").setValue(sim.cuotaOrig).setNumberFormat("$#,##0");
+  sheet.getRange("F7").setValue(sim.optA.totalMeses + " meses").setHorizontalAlignment("right");
+  sheet.getRange("F8").setValue(sim.optA.ahorroMeses + " meses").setHorizontalAlignment("right");
+  sheet.getRange("F9").setValue(sim.optA.totalInteres).setNumberFormat("$#,##0");
+  sheet.getRange("F10").setValue(sim.optA.ahorroInteres).setNumberFormat("$#,##0");
+  
+  // Actualizar Tarjeta Escenario B
+  sheet.getRange("I6").setValue(sim.optB.totalMeses + " meses").setHorizontalAlignment("right");
+  sheet.getRange("I7").setValue(sim.optB.nuevaCuota).setNumberFormat("$#,##0");
+  sheet.getRange("I8").setValue(sim.optB.ahorroCuotaMensual).setNumberFormat("$#,##0");
+  sheet.getRange("I9").setValue(sim.optB.totalInteres).setNumberFormat("$#,##0");
+  sheet.getRange("I10").setValue(sim.optB.ahorroInteres).setNumberFormat("$#,##0");
+  
+  // Construir mensaje de WhatsApp
+  function fmtCop(v) {
+    return "$" + Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  }
+  
+  var msg = "👋 Hola *" + matched.nombre + "*,\n\n" +
+    "Hemos registrado tu pago de *" + fmtCop(pagoTotal) + "* para el crédito (ID #" + id + ").\n" +
+    "Al abonar más de tu cuota ordinaria (" + fmtCop(sim.cuotaOrig) + "), tienes dos opciones para aplicar el beneficio a capital:\n\n" +
+    "🅰️ *OPCIÓN A: REDUCIR PLAZO (Mantener Cuota)*\n" +
+    "• Tu cuota sigue igual en: *" + fmtCop(sim.cuotaOrig) + "*\n" +
+    "• Terminas de pagar en *" + sim.optA.totalMeses + " meses* (te ahorras *" + sim.optA.ahorroMeses + " meses*).\n" +
+    "• Ahorro total en intereses: *" + fmtCop(sim.optA.ahorroInteres) + "*.\n\n" +
+    "🅱️ *OPCIÓN B: REDUCIR CUOTA (Mantener Plazo)*\n" +
+    "• Tu cuota mensual baja a: *" + fmtCop(sim.optB.nuevaCuota) + "* (te ahorras *" + fmtCop(sim.optB.ahorroCuotaMensual) + "* cada mes).\n" +
+    "• Mantienes el plazo de *" + sim.optB.totalMeses + " meses*.\n" +
+    "• Ahorro total en intereses: *" + fmtCop(sim.optB.ahorroInteres) + "*.\n\n" +
+    "👉 *¿Cuál de las dos opciones prefieres que apliquemos a tu crédito?* Quedamos atentos para confirmarte tu nueva tabla.";
+  
+  sheet.getRange("E14").setValue(msg);
+}
+
+/**
+ * APLICAR DEFINITIVAMENTE EL ABONO EXTRAORDINARIO AL CRÉDITO
+ */
+function aplicarAbonoExtraordinario() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var ui = SpreadsheetApp.getUi();
+  
+  var sheet = getSheetAbonos(ss);
+  if (!sheet) {
+    ui.alert("⚠️ Error: No se encontró la pestaña del Asistente ('ABONOS A CAPITAL' o 'ABONOS EXTRAORDINARIOS').");
+    return;
+  }
+  
+  var id = parseInt(sheet.getRange("C6").getValue());
+  if (isNaN(id) || id <= 0) {
+    ui.alert("⚠️ Por favor ingrese un ID de crédito válido en la celda C6.");
+    return;
+  }
+  
+  var kCuota = parseInt(sheet.getRange("C18").getValue()) || 1;
+  var pagoTotal = parseFloat(sheet.getRange("C19").getValue()) || 0;
+  var fechaPagoRaw = sheet.getRange("C20").getValue();
+  var fechaPagoStr = (fechaPagoRaw instanceof Date && !isNaN(fechaPagoRaw.getTime()))
+    ? formatDateDDMMYYYY(fechaPagoRaw)
+    : String(fechaPagoRaw || formatDateDDMMYYYY(new Date())).trim();
+    
+  var opcionElegida = String(sheet.getRange("C21").getValue() || "").trim();
+  var optUpper = opcionElegida.toUpperCase();
+  
+  // Detección unívoca: verificar Opción B primero para evitar colisión con 'Mantener Plazo'
+  var esOpcionB = (
+    optUpper.indexOf("OPCIÓN B") !== -1 ||
+    optUpper.indexOf("OPCION B") !== -1 ||
+    optUpper.indexOf("REDUCIR CUOTA") !== -1 ||
+    optUpper === "B" ||
+    optUpper.indexOf("B:") === 0 ||
+    optUpper.indexOf("B -") === 0 ||
+    optUpper.indexOf("🅱️") !== -1
+  );
+  
+  var esOpcionA = !esOpcionB && (
+    optUpper.indexOf("OPCIÓN A") !== -1 ||
+    optUpper.indexOf("OPCION A") !== -1 ||
+    optUpper.indexOf("REDUCIR PLAZO") !== -1 ||
+    optUpper === "A" ||
+    optUpper.indexOf("A:") === 0 ||
+    optUpper.indexOf("A -") === 0 ||
+    optUpper.indexOf("🅰️") !== -1
+  );
+  
+  if (!esOpcionA && !esOpcionB) {
+    ui.alert("⚠️ Por favor seleccione en C21 la Opción elegida por el cliente (Opción A o B).");
+    return;
+  }
+  
+  var sheetFlujo = getSheetFlexible(ss, "FLUJO PRESTAMOS");
+  var sheetAmort = getSheetFlexible(ss, "AMORTIZACIONES");
+  
+  if (!sheetFlujo) {
+    ui.alert("⚠️ Error: No se encontró la pestaña 'FLUJO PRESTAMOS'.");
+    return;
+  }
+  
+  var lastRowFlujo = sheetFlujo.getLastRow();
+  var flujoData = sheetFlujo.getRange(2, 1, lastRowFlujo - 1, 12).getValues();
+  var matched = null;
+  var rowFlujoIdx = -1;
+  
+  for (var i = 0; i < flujoData.length; i++) {
+    if (parseInt(flujoData[i][0]) === id) {
+      rowFlujoIdx = i + 2;
+      var rawTasa = parseFloat(flujoData[i][4]) || 0;
+      matched = {
+        rowIdx: rowFlujoIdx,
+        id: id,
+        nombre: String(flujoData[i][1] || "").trim(),
+        tipo: String(flujoData[i][2] || "").trim(),
+        monto: parseFloat(flujoData[i][3]) || 0,
+        tasa: (rawTasa > 1) ? (rawTasa / 100.0) : rawTasa,
+        plazo: parseInt(flujoData[i][5]) || 0,
+        cuota: parseFloat(flujoData[i][6]) || 0,
+        abonos: parseFloat(flujoData[i][9]) || 0,
+        estado: String(flujoData[i][11] || "").trim()
+      };
+      break;
+    }
+  }
+  
+  if (!matched) {
+    ui.alert("⚠️ No se encontró el crédito con ID #" + id + " en 'FLUJO PRESTAMOS'.");
+    return;
+  }
+  
+  if (pagoTotal <= 0) {
+    ui.alert("⚠️ Ingrese un valor pagado mayor a cero en la celda C19.");
+    return;
+  }
+  
+  var sim = calcularSimulacionAbono(
+    matched.monto,
+    matched.tasa,
+    matched.plazo,
+    matched.cuota,
+    kCuota,
+    pagoTotal
+  );
+  
+  function fmtCop(v) {
+    return "$" + Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+  }
+  
+  var detalleOpcion = esOpcionA
+    ? "🅰️ OPCIÓN A (Reducir Plazo):\n" +
+      "• Cuota Fija: Se mantiene en " + fmtCop(sim.cuotaOrig) + "\n" +
+      "• Nuevo Plazo: " + sim.optA.totalMeses + " meses (Ahorro: " + sim.optA.ahorroMeses + " meses)\n" +
+      "• Ahorro en intereses: " + fmtCop(sim.optA.ahorroInteres)
+    : "🅱️ OPCIÓN B (Reducir Cuota):\n" +
+      "• Nueva Cuota Mensual: " + fmtCop(sim.optB.nuevaCuota) + " (Baja " + fmtCop(sim.optB.ahorroCuotaMensual) + "/mes)\n" +
+      "• Plazo: Se mantiene en " + sim.optB.totalMeses + " meses\n" +
+      "• Ahorro en intereses: " + fmtCop(sim.optB.ahorroInteres);
+  
+  // Evitar doble conteo si el tesorero ya había registrado este pago en la columna Abonos (Col J)
+  var esperadoSiYaIncluido = (kCuota - 1) * matched.cuota + pagoTotal;
+  var yaIncluidoEnAbonos = false;
+  if (Math.abs(matched.abonos - esperadoSiYaIncluido) < 50 || 
+      (kCuota === 1 && Math.abs(matched.abonos - pagoTotal) < 50)) {
+    yaIncluidoEnAbonos = true;
+  }
+  var nuevosAbonosAcumulados = yaIncluidoEnAbonos ? matched.abonos : (matched.abonos + pagoTotal);
+
+  var confirm = ui.alert(
+    "Confirmar Aplicación de Abono Extraordinario",
+    "¿Desea confirmar y aplicar este pago extraordinario al sistema?\n\n" +
+    "• Participante: " + matched.nombre + " (ID #" + id + ")\n" +
+    "• Cuota de aplicación: #" + kCuota + " (Fecha: " + fechaPagoStr + ")\n" +
+    "• Valor Total Pagado: " + fmtCop(pagoTotal) + "\n" +
+    "• Abono Neto a Capital: " + fmtCop(sim.abonoKTotal) + "\n" +
+    "• Nuevo Saldo de Capital: " + fmtCop(sim.saldoPost) + "\n" +
+    "• Abonos en FLUJO PRESTAMOS: " + fmtCop(matched.abonos) + 
+    (yaIncluidoEnAbonos ? " (Ya incluía este abono)" : " ➔ Pasa a " + fmtCop(nuevosAbonosAcumulados)) + "\n\n" +
+    detalleOpcion + "\n\n" +
+    "Efectos al confirmar:\n" +
+    "1. Se actualizarán intereses, cuota/plazo y abonos en FLUJO PRESTAMOS.\n" +
+    "2. Se reconstruirá la tabla de cuotas en AMORTIZACIONES.\n" +
+    "3. El Dashboard Web y WhatsApp reflejarán la nueva proyección al instante.",
+    ui.ButtonSet.YES_NO
+  );
+  
+  if (confirm !== ui.Button.YES) {
+    ui.alert("Operación cancelada. No se realizaron cambios.");
+    return;
+  }
+  
+  // 1. ACTUALIZAR FILA EN 'FLUJO PRESTAMOS'
+  var nuevoInteres = esOpcionA ? sim.optA.totalInteres : sim.optB.totalInteres;
+  var nuevoPlazo = esOpcionA ? sim.optA.totalMeses : matched.plazo;
+  var nuevaCuota = esOpcionA ? matched.cuota : sim.optB.nuevaCuota;
+  var nuevoTotalPagar = matched.monto + nuevoInteres;
+  
+  // Col F (6): Meses
+  sheetFlujo.getRange(rowFlujoIdx, 6).setValue(nuevoPlazo);
+  // Col G (7): Cuota Fija
+  sheetFlujo.getRange(rowFlujoIdx, 7).setValue(Math.round(nuevaCuota * 100) / 100);
+  // Col H (8): Total Interés
+  sheetFlujo.getRange(rowFlujoIdx, 8).setValue(Math.round(nuevoInteres * 100) / 100);
+  // Col I (9): Total a Pagar
+  sheetFlujo.getRange(rowFlujoIdx, 9).setValue(Math.round(nuevoTotalPagar * 100) / 100);
+  // Col J (10): Abonos
+  sheetFlujo.getRange(rowFlujoIdx, 10).setValue(Math.round(nuevosAbonosAcumulados * 100) / 100);
+  
+  // Reasegurar fórmulas de columnas K, L, M para esta fila
+  sheetFlujo.getRange(rowFlujoIdx, 11).setFormula("=I" + rowFlujoIdx + "-J" + rowFlujoIdx);
+  sheetFlujo.getRange(rowFlujoIdx, 12).setFormula(
+    '=IF(ISBLANK(A' + rowFlujoIdx + '), "", IF(K' + rowFlujoIdx + '<=5, "Cancelado", "Activo"))'
+  );
+  var condCancel = 'REGEXMATCH(UPPER(L' + rowFlujoIdx + '), "CANCEL|PAGAD|FINALIZ")';
+  var condSaldoK = 'AND(ISNUMBER(K' + rowFlujoIdx + '), K' + rowFlujoIdx + '<=5)';
+  sheetFlujo.getRange(rowFlujoIdx, 13).setFormula(
+    '=IF(ISBLANK(A' + rowFlujoIdx + '), "", IF(OR(' + condCancel + ', ' + condSaldoK + '), H' + rowFlujoIdx + ', 0))'
+  );
+  
+  colorearFlujoPrestamos();
+  
+  // 2. ACTUALIZAR TABLA EN 'AMORTIZACIONES'
+  var scheduleChosen = esOpcionA ? sim.optA.schedule : sim.optB.schedule;
+  reconstruirTablaAmortizacionConAbono(sheetAmort, matched, kCuota, fechaPagoStr, scheduleChosen, nuevoInteres);
+  
+  // 3. Notificación de éxito
+  ui.alert(
+    "✅ ¡Abono Extraordinario Aplicado con Éxito!\n\n" +
+    "El crédito de " + matched.nombre + " ha sido actualizado.\n" +
+    "• Nuevo Saldo Pendiente: " + fmtCop(Math.max(0, nuevoTotalPagar - nuevosAbonosAcumulados)) + "\n" +
+    (esOpcionA
+      ? "• Nuevo Plazo: " + nuevoPlazo + " meses (Se ahorró " + sim.optA.ahorroMeses + " meses)."
+      : "• Nueva Cuota Mensual: " + fmtCop(nuevaCuota) + " (Baja " + fmtCop(sim.optB.ahorroCuotaMensual) + " cada mes).") + "\n\n" +
+    "El mensaje de WhatsApp con la nueva liquidación ya está listo en el Asistente para compartirlo."
+  );
+}
+
+/**
+ * RECONSTRUIR LA TABLA DE AMORTIZACIÓN EN 'AMORTIZACIONES' CON EL NUEVO CRONOGRAMA
+ */
+function reconstruirTablaAmortizacionConAbono(sheetAmort, matchedLoan, kCuota, fechaPagoStr, schedule, nuevoInteresTotal) {
+  if (!sheetAmort) return;
+  
+  var lastRowAmort = sheetAmort.getLastRow();
+  if (lastRowAmort < 1) return;
+  
+  var amortValues = sheetAmort.getRange(1, 1, lastRowAmort, 5).getValues();
+  var targetHeaderRow = -1;
+  var targetEndRow = -1;
+  var cleanTargetName = cleanPersonNameHelper(matchedLoan.nombre);
+  
+  // Buscar bloque de la tabla en AMORTIZACIONES
+  var r = 0;
+  var blockIdx = 0;
+  while (r < amortValues.length) {
+    var vColA = String(amortValues[r][0] || "").trim();
+    var vColB = String(amortValues[r][1] || "").trim().toUpperCase();
+    
+    if (vColB === "CUOTA") {
+      blockIdx++;
+      var hRow = r + 1; // 1-indexed
+      var idMatch = vColA.match(/#\s*(\d+)/);
+      var blockId = idMatch ? parseInt(idMatch[1]) : null;
+      var cleanHeader = cleanPersonNameHelper(vColA);
+      
+      // Fin del bloque actual
+      var endPay = r + 2;
+      while (endPay < amortValues.length) {
+        var nextA = String(amortValues[endPay][0] || "").trim();
+        var nextB = String(amortValues[endPay][1] || "").trim().toUpperCase();
+        if ((nextA === "" && nextB === "") || nextB === "CUOTA" || nextA.indexOf("#") === 0) {
+          break;
+        }
+        endPay++;
+      }
+      
+      var isMatch = false;
+      if (blockId !== null && blockId === matchedLoan.id) {
+        isMatch = true;
+      } else if (cleanHeader !== "" && (cleanHeader === cleanTargetName || cleanHeader.indexOf(cleanTargetName) !== -1 || cleanTargetName.indexOf(cleanHeader) !== -1)) {
+        isMatch = true;
+      } else if (blockId === null && cleanHeader === "" && blockIdx === matchedLoan.id) {
+        // Bloques antiguos que solo tenían "#" y cuyo orden secuencial corresponde al ID del préstamo
+        isMatch = true;
+      }
+
+      if (isMatch) {
+        targetHeaderRow = hRow;
+        targetEndRow = endPay; // 0-indexed en array, equivale a la última fila de datos (1-indexed sería endPay)
+        break;
+      }
+      
+      r = endPay;
+    } else {
+      r++;
+    }
+  }
+  
+  var headerNombre = "# " + matchedLoan.id + " - " + matchedLoan.nombre + " (" + matchedLoan.tipo.toUpperCase() + ")";
+  
+  // Si no se encontró tabla previa, se agrega al final
+  if (targetHeaderRow === -1) {
+    var appendRowStart = sheetAmort.getLastRow() + 2;
+    sheetAmort.getRange(appendRowStart, 1, 1, 5).setValues([[headerNombre, "CUOTA", "ABONO A K", "INTERESES", "SALDO"]]);
+    sheetAmort.getRange(appendRowStart + 1, 1, 1, 5).setValues([[fechaPagoStr, 0, 0, 0, matchedLoan.monto]]);
+    targetHeaderRow = appendRowStart;
+    targetEndRow = appendRowStart + 1;
+  }
+  
+  // Guardar fechas existentes para no perderlas
+  var fechasCuotas = [];
+  var fechaDesembolso = fechaPagoStr;
+  try {
+    var desembolsoCell = sheetAmort.getRange(targetHeaderRow + 1, 1).getValue();
+    if (desembolsoCell) fechaDesembolso = formatDateDDMMYYYY(desembolsoCell);
+    for (var f = targetHeaderRow + 2; f <= targetEndRow; f++) {
+      var dVal = sheetAmort.getRange(f, 1).getValue();
+      fechasCuotas.push(dVal ? formatDateDDMMYYYY(dVal) : "");
+    }
+  } catch (e) {}
+  
+  // Construir filas de la nueva tabla
+  var rowsToWrite = [];
+  rowsToWrite.push([fechaDesembolso, 0, 0, 0, matchedLoan.monto]);
+  
+  for (var s = 0; s < schedule.length; s++) {
+    var cuotaObj = schedule[s];
+    var cIndex = s + 1;
+    var fechaStr = (cIndex === kCuota) ? fechaPagoStr : (fechasCuotas[s] || ("Cuota " + cIndex));
+    rowsToWrite.push([
+      fechaStr,
+      Math.round(cuotaObj.valor * 100) / 100,
+      Math.round(cuotaObj.abonoK * 100) / 100,
+      Math.round(cuotaObj.interes * 100) / 100,
+      Math.max(0, Math.round(cuotaObj.saldo * 100) / 100)
+    ]);
+  }
+  
+  // Fila de suma de intereses
+  rowsToWrite.push(["", "", "", Math.round(nuevoInteresTotal * 100) / 100, ""]);
+  
+  // Asegurar encabezado
+  sheetAmort.getRange(targetHeaderRow, 1, 1, 5).setValues([[headerNombre, "CUOTA", "ABONO A K", "INTERESES", "SALDO"]]);
+  sheetAmort.getRange(targetHeaderRow, 1, 1, 5)
+    .setBackground("#1e3a8a")
+    .setFontColor("#ffffff")
+    .setFontWeight("bold")
+    .setHorizontalAlignment("center");
+  
+  // Escribir datos
+  var startDataRow = targetHeaderRow + 1;
+  var oldRowsCount = targetEndRow - startDataRow + 1;
+  var newRowsCount = rowsToWrite.length;
+  
+  // Ajustar filas si la nueva tabla es más corta o más larga
+  if (oldRowsCount > newRowsCount) {
+    sheetAmort.getRange(startDataRow + newRowsCount, 1, oldRowsCount - newRowsCount, 5).clearContent().clearFormat();
+  }
+  
+  sheetAmort.getRange(startDataRow, 1, newRowsCount, 5).setValues(rowsToWrite);
+  
+  // Formato monetario en columnas B a E
+  sheetAmort.getRange(startDataRow, 2, newRowsCount, 4).setNumberFormat("$#,##0.00").setHorizontalAlignment("right");
+  sheetAmort.getRange(startDataRow, 1, newRowsCount, 1).setHorizontalAlignment("left");
+  
+  // Estilo fila desembolso
+  sheetAmort.getRange(startDataRow, 1, 1, 5).setBackground("#e6f4ea").setFontWeight("bold");
+  // Estilo fila cuota con abono extraordinario
+  if (kCuota >= 1 && kCuota <= schedule.length) {
+    sheetAmort.getRange(startDataRow + kCuota, 1, 1, 5).setBackground("#fef08a").setFontWeight("bold");
+  }
+}
+

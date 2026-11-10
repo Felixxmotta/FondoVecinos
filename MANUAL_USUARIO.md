@@ -45,6 +45,7 @@ El archivo de Google Sheets tiene las siguientes pestañas. **No se debe cambiar
 | **whatsapp #** | Teléfonos de participantes para envío WA | 🟢 Sí — Agregar / actualizar teléfonos |
 | **LIQUIDADOR** | Calculadora de liquidación de socios retirados | 🟡 Solo columna C de datos del socio |
 | **HISTORIAL LIQUIDACIONES** | Registro histórico de retiros | 🔴 No modificar manualmente |
+| **ABONOS EXTRAORDINARIOS** | Simulador y asistente de pagos extraordinarios a capital (Opción A vs Opción B) | 🟢 Celdas amarillas C6, C18 a C21 |
 
 ---
 
@@ -273,6 +274,38 @@ El sistema genera automáticamente un mensaje de estado de cuenta con:
 **Para enviar sin número registrado:** Se abre WhatsApp para que el administrador elija el contacto manualmente.
 
 > **Para registrar o actualizar teléfonos:** Ir a la pestaña **"whatsapp #"** en Google Sheets. La columna "nombre" debe tener el nombre exacto como aparece en las demás pestañas, y la columna "numero" debe tener el teléfono en formato colombiano de 10 dígitos (ej: `3001234567`).
+
+---
+
+## 💳 OPERACIÓN 6: REGISTRAR UN ABONO EXTRAORDINARIO A CAPITAL (ASISTENTE Y RECÁLCULO)
+
+Cuando un participante realiza un pago superior a su cuota ordinaria (por ejemplo, su cuota es de $300.000 y paga $500.000):
+
+### 1. ¿Cómo abrir el Asistente?
+1. Ir a la pestaña **`ABONOS EXTRAORDINARIOS`** en Google Sheets.
+2. Si la pestaña no existe aún, ir al menú superior: **`⚡ Fondo Vecinos` → `💳 Abrir / Crear Asistente Abonos Extraordinarios`** y se creará automáticamente con todos los estilos, fórmulas y listas desplegables.
+
+### 2. Pasos para simular y consultar las opciones con el cliente:
+1. En la **celda C6**, escribir o seleccionar el **ID del crédito** (ej: `8`). Los datos del crédito se cargarán automáticamente.
+2. En la **celda C18**, indicar el **Número de cuota** en que se realiza el abono (ej: `1`).
+3. En la **celda C19**, digitar el **Valor TOTAL pagado** (ej: `500000`).
+4. En la **celda C20**, ingresar la fecha del pago (o dejar la fecha de hoy).
+5. **Observar las Tarjetas Comparativas en vivo:**
+   - La simulación se actualiza automáticamente al editar las celdas (también puede forzarse desde **`⚡ Fondo Vecinos` → `🔄 Recalcular / Simular Asistente`**).
+   - **🅰️ Escenario A (Reducir Plazo):** Muestra el nuevo número de meses, cuántas cuotas se ahorra y el dinero exacto ahorrado en intereses.
+   - **🅱️ Escenario B (Reducir Cuota):** Muestra la nueva cuota mensual reducida, cuánto baja el pago cada mes y el dinero exacto ahorrado en intereses.
+6. En el cuadro **"📢 MENSAJE DE PROPUESTA PARA WHATSAPP"** (celda E14), copiar el texto ya redactado y enviárselo al cliente para que elija cuál opción prefiere.
+
+### 3. Aplicar definitivamente la decisión del cliente:
+1. En la **celda C21**, seleccionar la opción elegida por el socio:
+   - `Opción A: Reducir Plazo (Mantener Cuota)`
+   - `Opción B: Reducir Cuota (Mantener Plazo)`
+2. Ir al menú superior: **`⚡ Fondo Vecinos` → `🚀 Aplicar Abono Extraordinario (Desde Asistente)`**.
+3. Aparecerá una ventana de confirmación detallada con el resumen del socio, los montos y los ahorros. Presionar **SÍ**.
+4. **Resultado automático del sistema:**
+   - Se actualizan en `FLUJO PRESTAMOS` los intereses recalculados, el nuevo plazo o la nueva cuota y los abonos acumulados.
+   - Se reconstruye la tabla de cuotas en `AMORTIZACIONES` con las cuotas reales pasadas y la nueva proyección de cuotas futuras.
+   - El **Dashboard Web** y los mensajes de **WhatsApp** se sincronizan inmediatamente con el nuevo plan de pagos.
 
 ---
 

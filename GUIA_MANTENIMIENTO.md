@@ -116,6 +116,7 @@ El sistema busca las pestañas de forma flexible (insensible a mayúsculas y coi
 | `whatsapp #` | `whatsapp 3`, `WHATSAPP` |
 | `LIQUIDADOR` | (exacto) |
 | `HISTORIAL LIQUIDACIONES` | (exacto, se crea automáticamente) |
+| `ABONOS EXTRAORDINARIOS` | (exacto, se crea automáticamente desde menú) |
 
 ### Caché del Dashboard
 
