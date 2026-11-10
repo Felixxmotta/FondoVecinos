@@ -1013,10 +1013,10 @@ function crearAsistenteAbonosExtraordinarios() {
   hEntrada2.setBackground("#0f172a").setFontColor("#ffffff").setFontWeight("bold").setHorizontalAlignment("center");
   
   var labels2 = [
-    ["Número de Cuota en que se abona:", 1],
+    ["Numero de Cuota en que se abona:", 1],
     ["Valor TOTAL Pagado (Cuota + Extra):", 500000],
     ["Fecha del Pago (DD/MM/AAAA):", Utilities.formatDate(new Date(), getSafeTimeZone(), "dd/MM/yyyy")],
-    ["Opción Elegida por el Cliente:", "Opción A: Reducir Plazo (Mantener Cuota)"]
+    ["Opcion Elegida por el Cliente:", "Opcion A: Reducir Plazo (Mantener Cuota)"]
   ];
   sheet.getRange(18, 2, 4, 2).setValues(labels2);
   
@@ -1029,8 +1029,8 @@ function crearAsistenteAbonosExtraordinarios() {
   // Regla desplegable para C21
   var ruleOpcion = SpreadsheetApp.newDataValidation()
     .requireValueInList([
-      "Opción A: Reducir Plazo (Mantener Cuota)",
-      "Opción B: Reducir Cuota (Mantener Plazo)"
+      "Opcion A: Reducir Plazo (Mantener Cuota)",
+      "Opcion B: Reducir Cuota (Mantener Plazo)"
     ], true)
     .setAllowInvalid(false)
     .build();
