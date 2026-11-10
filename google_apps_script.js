@@ -38,7 +38,7 @@ function registrarNuevo() {
   var sheetForm = getSheetFlexible(ss, "REGISTRO NUEVO");
   
   if (!sheetForm) {
-    SpreadsheetApp.getUi().alert("⚠️ Error: No se encontró la pestaña 'REGISTRO NUEVO'.");
+    SpreadsheetApp.getUi().alert("[!] Error: No se encontró la pestaña 'REGISTRO NUEVO'.");
     return;
   }
   
@@ -54,7 +54,7 @@ function registrarNuevo() {
   var fechaInicio = parseFechaInicio(fechaInicioRaw);
   
   if (!nombre) {
-    SpreadsheetApp.getUi().alert("⚠️ Por favor ingrese el Nombre Completo.");
+    SpreadsheetApp.getUi().alert("[!] Por favor ingrese el Nombre Completo.");
     return;
   }
   
@@ -63,7 +63,7 @@ function registrarNuevo() {
   var isSocioNuevo = (opcionRaw.toLowerCase().indexOf("socio") !== -1);
   
   if (!isCredito && !isSocioNuevo) {
-    SpreadsheetApp.getUi().alert("⚠️ Por favor seleccione el Tipo de Registro en C4.");
+    SpreadsheetApp.getUi().alert("[!] Por favor seleccione el Tipo de Registro en C4.");
     return;
   }
 
@@ -252,7 +252,7 @@ function registrarNuevo() {
   } catch (e) {}
 
   SpreadsheetApp.getUi().alert(
-    "✅ ¡Registro completado con éxito!\n\nParticipante: " + nombre
+    "[OK] ¡Registro completado con éxito!\n\nParticipante: " + nombre
   );
   sheetForm.getRange("C6").setValue("");
   sheetForm.getRange("C10").setValue("");
@@ -348,7 +348,7 @@ function repararTodasLasFormulas() {
   sheetFlujo.getRange(2, 13, count, 1).setFormulas(formulasM);
   
   colorearFlujoPrestamos();
-  SpreadsheetApp.getUi().alert("✅ ¡Se actualizaron " + count + " registros en instantáneo!");
+  SpreadsheetApp.getUi().alert("[OK] ¡Se actualizaron " + count + " registros en instantáneo!");
 }
 
 function onEdit(e) {
@@ -430,14 +430,14 @@ function formatDateDDMMYYYY(d) {
  */
 function onOpen() {
   var ui = SpreadsheetApp.getUi();
-  ui.createMenu("⚡ Fondo Vecinos")
-    .addItem("💳 Abrir / Crear Asistente Abonos a Capital", "crearAsistenteAbonosExtraordinarios")
-    .addItem("🔄 Recalcular / Simular Asistente", "simularAbonoEnAsistente")
-    .addItem("🚀 Aplicar Abono a Capital (Desde Asistente)", "aplicarAbonoExtraordinario")
+  ui.createMenu(" Fondo Vecinos")
+    .addItem(" Abrir / Crear Asistente Abonos a Capital", "crearAsistenteAbonosExtraordinarios")
+    .addItem(" Recalcular / Simular Asistente", "simularAbonoEnAsistente")
+    .addItem(" Aplicar Abono a Capital (Desde Asistente)", "aplicarAbonoExtraordinario")
     .addSeparator()
-    .addItem("🔘 Aplicar Liquidación a Resumen General (C23)", "aplicarLiquidacionAResumen")
+    .addItem(" Aplicar Liquidación a Resumen General (C23)", "aplicarLiquidacionAResumen")
     .addSeparator()
-    .addItem("🔄 Actualizar Amortizaciones Anteriores al Sistema Francés",
+    .addItem(" Actualizar Amortizaciones Anteriores al Sistema Francés",
              "actualizarAmortizacionesAnteriores")
     .addItem("Configurar Fila de Liquidaciones en RESUMEN GENERAL",
              "configurarFilaLiquidacionesManual")
@@ -626,10 +626,10 @@ function aplicarLiquidacionAResumen() {
   
   // 3. Confirmación previa en pantalla
   var mensajeConfirmacion = "¿Desea aplicar y descontar esta liquidacion en el Fondo?\n\n" +
-    "• Socio: " + socioNombre + "\n" +
-    "• Fecha: " + fechaLiqStr + "\n" +
-    "• Motivo: " + motivo + "\n" +
-    "• VALOR NETO A DESCONTAR (C23): " + formattedNeto + "\n\n" +
+    "- Socio: " + socioNombre + "\n" +
+    "- Fecha: " + fechaLiqStr + "\n" +
+    "- Motivo: " + motivo + "\n" +
+    "- VALOR NETO A DESCONTAR (C23): " + formattedNeto + "\n\n" +
     "Efectos al confirmar:\n" +
     "1. Se archivara el comprobante en HISTORIAL LIQUIDACIONES.\n" +
     "2. Se creara / actualizara la celda en RESUMEN GENERAL debajo de CAJA EFECTIVO.\n" +
@@ -673,10 +673,10 @@ function aplicarLiquidacionAResumen() {
   
   // 6. Mensaje de éxito
   var resumenExito = "Liquidacion aplicada con exito:\n\n" +
-    "• Socio: " + socioNombre.toUpperCase() + "\n" +
-    "• Monto Neto Liquidado: " + formattedNeto + "\n" +
-    "• Se desconto en RESUMEN GENERAL debajo de CAJA EFECTIVO.\n" +
-    "• El comprobante quedo registrado en HISTORIAL LIQUIDACIONES.";
+    "- Socio: " + socioNombre.toUpperCase() + "\n" +
+    "- Monto Neto Liquidado: " + formattedNeto + "\n" +
+    "- Se desconto en RESUMEN GENERAL debajo de CAJA EFECTIVO.\n" +
+    "- El comprobante quedo registrado en HISTORIAL LIQUIDACIONES.";
     
   ui.alert(resumenExito);
 }
@@ -707,17 +707,17 @@ function actualizarAmortizacionesAnteriores() {
   var sheetFlujo = getSheetFlexible(ss, "FLUJO PRESTAMOS");
   
   if (!sheetAmort || !sheetFlujo) {
-    ui.alert("⚠️ Error: No se encontraron las pestañas 'AMORTIZACIONES' o 'FLUJO PRESTAMOS'.");
+    ui.alert("[!] Error: No se encontraron las pestañas 'AMORTIZACIONES' o 'FLUJO PRESTAMOS'.");
     return;
   }
   
   var confirm = ui.alert(
     "Actualizar Tablas de Amortización al Sistema Francés",
     "Esta función actualizará las tablas de amortización que tenían abonos fijos o saldo inicial inflado:\n\n" +
-    "• Saldo inicial mostrará el capital prestado (Monto real desembolsado).\n" +
-    "• Intereses y Abonos a Capital variarán dinámicamente mes a mes según el saldo real.\n" +
-    "• Las fechas de desembolso y de cada cuota se mantendrán intactas.\n" +
-    "• No afectará fórmulas ni datos de otras pestañas.\n\n" +
+    "- Saldo inicial mostrará el capital prestado (Monto real desembolsado).\n" +
+    "- Intereses y Abonos a Capital variarán dinámicamente mes a mes según el saldo real.\n" +
+    "- Las fechas de desembolso y de cada cuota se mantendrán intactas.\n" +
+    "- No afectará fórmulas ni datos de otras pestañas.\n\n" +
     "¿Desea proceder?",
     ui.ButtonSet.YES_NO
   );
@@ -878,7 +878,7 @@ function actualizarAmortizacionesAnteriores() {
   }
   
   SpreadsheetApp.getUi().alert(
-    "✅ ¡Proceso completado con éxito!\n\n" +
+    "[OK] ¡Proceso completado con éxito!\n\n" +
     "Se actualizaron " + updatedCount + " tablas de amortización al formato francés dinámico."
   );
 }
@@ -895,7 +895,7 @@ function cleanPersonNameHelper(nameStr) {
 }
 
 // ============================================================================
-// 🏛️ ASISTENTE Y SIMULADOR DE ABONOS A CAPITAL
+//  ASISTENTE Y SIMULADOR DE ABONOS A CAPITAL
 // ============================================================================
 
 /**
@@ -949,7 +949,7 @@ function crearAsistenteAbonosExtraordinarios() {
   // 1. Banner Principal
   var banner = sheet.getRange("A1:I2");
   banner.merge();
-  banner.setValue("🏛️ ASISTENTE DE ABONOS A CAPITAL — FONDO DE VECINOS");
+  banner.setValue(" ASISTENTE DE ABONOS A CAPITAL - FONDO DE VECINOS");
   banner.setBackground("#1e3a8a")
     .setFontColor("#ffffff")
     .setFontSize(13)
@@ -971,13 +971,13 @@ function crearAsistenteAbonosExtraordinarios() {
   var sheetFlujo = getSheetFlexible(ss, "FLUJO PRESTAMOS");
 
   var hEntrada1 = sheet.getRange("B5:C5");
-  hEntrada1.merge().setValue("📋 1. DATOS DEL CRÉDITO ACTUAL");
+  hEntrada1.merge().setValue(" 1. DATOS DEL CRÉDITO ACTUAL");
   hEntrada1.setBackground("#0f172a").setFontColor("#ffffff").setFontWeight("bold").setHorizontalAlignment("center");
   
   var labels1 = [
     ["ID del Crédito (Escriba o elija el ID):", ""],
-    ["Socio / Deudor:", "=IFERROR(VLOOKUP(C6, 'FLUJO PRESTAMOS'!A:B, 2, FALSE), \"—\")"],
-    ["Tipo de Participante:", "=IFERROR(VLOOKUP(C6, 'FLUJO PRESTAMOS'!A:C, 3, FALSE), \"—\")"],
+    ["Socio / Deudor:", "=IFERROR(VLOOKUP(C6, 'FLUJO PRESTAMOS'!A:B, 2, FALSE), \"-\")"],
+    ["Tipo de Participante:", "=IFERROR(VLOOKUP(C6, 'FLUJO PRESTAMOS'!A:C, 3, FALSE), \"-\")"],
     ["Monto Prestado Original:", "=IFERROR(VLOOKUP(C6, 'FLUJO PRESTAMOS'!A:D, 4, FALSE), 0)"],
     ["Tasa de Interés Mensual:", "=IFERROR(VLOOKUP(C6, 'FLUJO PRESTAMOS'!A:E, 5, FALSE), 0)"],
     ["Plazo Original (Meses):", "=IFERROR(VLOOKUP(C6, 'FLUJO PRESTAMOS'!A:F, 6, FALSE), 0)"],
@@ -1009,7 +1009,7 @@ function crearAsistenteAbonosExtraordinarios() {
   
   // Sección 2: Pago extraordinario
   var hEntrada2 = sheet.getRange("B17:C17");
-  hEntrada2.merge().setValue("💳 2. REGISTRAR PAGO EXTRAORDINARIO");
+  hEntrada2.merge().setValue(" 2. REGISTRAR PAGO EXTRAORDINARIO");
   hEntrada2.setBackground("#0f172a").setFontColor("#ffffff").setFontWeight("bold").setHorizontalAlignment("center");
   
   var labels2 = [
@@ -1039,19 +1039,19 @@ function crearAsistenteAbonosExtraordinarios() {
   
   // 3. Tarjetas Comparativas (Cols E a I)
   var hCardA = sheet.getRange("E5:F5");
-  hCardA.merge().setValue("🅰️ ESCENARIO A: REDUCIR PLAZO");
+  hCardA.merge().setValue("[A] ESCENARIO A: REDUCIR PLAZO");
   hCardA.setBackground("#1e40af").setFontColor("#ffffff").setFontWeight("bold").setHorizontalAlignment("center");
   
   var hCardB = sheet.getRange("H5:I5");
-  hCardB.merge().setValue("🅱️ ESCENARIO B: REDUCIR CUOTA");
+  hCardB.merge().setValue("[B] ESCENARIO B: REDUCIR CUOTA");
   hCardB.setBackground("#065f46").setFontColor("#ffffff").setFontWeight("bold").setHorizontalAlignment("center");
   
   var cardALabels = [
     ["Cuota Mensual:", "Se mantiene"],
-    ["Nuevo Plazo Total:", "—"],
-    ["Meses que se ahorra:", "—"],
-    ["Nuevo Total Intereses:", "—"],
-    ["AHORRO EN INTERESES:", "—"]
+    ["Nuevo Plazo Total:", "-"],
+    ["Meses que se ahorra:", "-"],
+    ["Nuevo Total Intereses:", "-"],
+    ["AHORRO EN INTERESES:", "-"]
   ];
   sheet.getRange(6, 5, 5, 2).setValues(cardALabels);
   sheet.getRange("E6:E10").setFontWeight("bold").setBackground("#f8fafc").setFontColor("#1e293b");
@@ -1060,15 +1060,15 @@ function crearAsistenteAbonosExtraordinarios() {
   sheet.getRange("E5:F10").setBorder(true, true, true, true, true, true, "#93c5fd", SpreadsheetApp.BorderStyle.SOLID);
   
   var tagA = sheet.getRange("E11:F11");
-  tagA.merge().setValue("🎯 Ideal para salir antes de la deuda y pagar menos intereses.");
+  tagA.merge().setValue(" Ideal para salir antes de la deuda y pagar menos intereses.");
   tagA.setBackground("#eff6ff").setFontColor("#1e40af").setFontSize(9).setFontStyle("italic").setHorizontalAlignment("center");
   
   var cardBLabels = [
     ["Plazo Total:", "Se mantiene"],
-    ["Nueva Cuota Mensual:", "—"],
-    ["Ahorro mensual cuota:", "—"],
-    ["Nuevo Total Intereses:", "—"],
-    ["AHORRO EN INTERESES:", "—"]
+    ["Nueva Cuota Mensual:", "-"],
+    ["Ahorro mensual cuota:", "-"],
+    ["Nuevo Total Intereses:", "-"],
+    ["AHORRO EN INTERESES:", "-"]
   ];
   sheet.getRange(6, 8, 5, 2).setValues(cardBLabels);
   sheet.getRange("H6:H10").setFontWeight("bold").setBackground("#f8fafc").setFontColor("#1e293b");
@@ -1077,12 +1077,12 @@ function crearAsistenteAbonosExtraordinarios() {
   sheet.getRange("H5:I10").setBorder(true, true, true, true, true, true, "#6ee7b7", SpreadsheetApp.BorderStyle.SOLID);
   
   var tagB = sheet.getRange("H11:I11");
-  tagB.merge().setValue("🎯 Ideal para pagar una cuota mensual más baja y tener liquidez.");
+  tagB.merge().setValue(" Ideal para pagar una cuota mensual más baja y tener liquidez.");
   tagB.setBackground("#ecfdf5").setFontColor("#065f46").setFontSize(9).setFontStyle("italic").setHorizontalAlignment("center");
   
   // 4. Mensaje para WhatsApp
   var hWa = sheet.getRange("E13:I13");
-  hWa.merge().setValue("📢 MENSAJE DE PROPUESTA PARA WHATSAPP (COPIAR Y ENVIAR AL SOCIO)");
+  hWa.merge().setValue(" MENSAJE DE PROPUESTA PARA WHATSAPP (COPIAR Y ENVIAR AL SOCIO)");
   hWa.setBackground("#0f172a").setFontColor("#ffffff").setFontWeight("bold").setHorizontalAlignment("center");
   
   var bodyWa = sheet.getRange("E14:I21");
@@ -1094,7 +1094,7 @@ function crearAsistenteAbonosExtraordinarios() {
   // 5. Botón / Indicador para aplicar
   var bannerBtn = sheet.getRange("B23:I24");
   bannerBtn.merge();
-  bannerBtn.setValue("👉 Para aplicar la opción elegida al crédito:\nMenú superior ⚡ Fondo Vecinos → 🚀 Aplicar Abono Extraordinario (Desde Asistente)");
+  bannerBtn.setValue(" Para aplicar la opción elegida al crédito:\nMenú superior  Fondo Vecinos ->  Aplicar Abono Extraordinario (Desde Asistente)");
   bannerBtn.setBackground("#fef3c7").setFontColor("#92400e").setFontWeight("bold").setFontSize(11)
     .setHorizontalAlignment("center").setVerticalAlignment("middle")
     .setBorder(true, true, true, true, true, true, "#f59e0b", SpreadsheetApp.BorderStyle.SOLID_MEDIUM);
@@ -1117,11 +1117,11 @@ function crearAsistenteAbonosExtraordinarios() {
   
   ss.setActiveSheet(sheet);
   ui.alert(
-    "✅ ¡Asistente de Abonos Extraordinarios Listo!\n\n" +
+    "[OK] ¡Asistente de Abonos Extraordinarios Listo!\n\n" +
     "1. Digite el ID del crédito en la celda C6.\n" +
     "2. Digite la cuota y el valor pagado en C18 y C19.\n" +
     "3. La simulación y el mensaje de WhatsApp se actualizan automáticamente.\n" +
-    "4. Cuando el cliente elija, use: Menú ⚡ Fondo Vecinos → 🚀 Aplicar Abono Extraordinario."
+    "4. Cuando el cliente elija, use: Menú  Fondo Vecinos ->  Aplicar Abono Extraordinario."
   );
 }
 
@@ -1333,18 +1333,18 @@ function simularAbonoEnAsistente(sheetOpt) {
     return "$" + Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
   }
   
-  var msg = "👋 Hola *" + matched.nombre + "*,\n\n" +
+  var msg = " Hola *" + matched.nombre + "*,\n\n" +
     "Hemos registrado tu pago de *" + fmtCop(pagoTotal) + "* para el crédito (ID #" + id + ").\n" +
     "Al abonar más de tu cuota ordinaria (" + fmtCop(sim.cuotaOrig) + "), tienes dos opciones para aplicar el beneficio a capital:\n\n" +
-    "🅰️ *OPCIÓN A: REDUCIR PLAZO (Mantener Cuota)*\n" +
-    "• Tu cuota sigue igual en: *" + fmtCop(sim.cuotaOrig) + "*\n" +
-    "• Terminas de pagar en *" + sim.optA.totalMeses + " meses* (te ahorras *" + sim.optA.ahorroMeses + " meses*).\n" +
-    "• Ahorro total en intereses: *" + fmtCop(sim.optA.ahorroInteres) + "*.\n\n" +
-    "🅱️ *OPCIÓN B: REDUCIR CUOTA (Mantener Plazo)*\n" +
-    "• Tu cuota mensual baja a: *" + fmtCop(sim.optB.nuevaCuota) + "* (te ahorras *" + fmtCop(sim.optB.ahorroCuotaMensual) + "* cada mes).\n" +
-    "• Mantienes el plazo de *" + sim.optB.totalMeses + " meses*.\n" +
-    "• Ahorro total en intereses: *" + fmtCop(sim.optB.ahorroInteres) + "*.\n\n" +
-    "👉 *¿Cuál de las dos opciones prefieres que apliquemos a tu crédito?* Quedamos atentos para confirmarte tu nueva tabla.";
+    "[A] *OPCIÓN A: REDUCIR PLAZO (Mantener Cuota)*\n" +
+    "- Tu cuota sigue igual en: *" + fmtCop(sim.cuotaOrig) + "*\n" +
+    "- Terminas de pagar en *" + sim.optA.totalMeses + " meses* (te ahorras *" + sim.optA.ahorroMeses + " meses*).\n" +
+    "- Ahorro total en intereses: *" + fmtCop(sim.optA.ahorroInteres) + "*.\n\n" +
+    "[B] *OPCIÓN B: REDUCIR CUOTA (Mantener Plazo)*\n" +
+    "- Tu cuota mensual baja a: *" + fmtCop(sim.optB.nuevaCuota) + "* (te ahorras *" + fmtCop(sim.optB.ahorroCuotaMensual) + "* cada mes).\n" +
+    "- Mantienes el plazo de *" + sim.optB.totalMeses + " meses*.\n" +
+    "- Ahorro total en intereses: *" + fmtCop(sim.optB.ahorroInteres) + "*.\n\n" +
+    " *¿Cuál de las dos opciones prefieres que apliquemos a tu crédito?* Quedamos atentos para confirmarte tu nueva tabla.";
   
   sheet.getRange("E14").setValue(msg);
 }
@@ -1358,13 +1358,13 @@ function aplicarAbonoExtraordinario() {
   
   var sheet = getSheetAbonos(ss);
   if (!sheet) {
-    ui.alert("⚠️ Error: No se encontró la pestaña del Asistente ('ABONOS A CAPITAL' o 'ABONOS EXTRAORDINARIOS').");
+    ui.alert("[!] Error: No se encontró la pestaña del Asistente ('ABONOS A CAPITAL' o 'ABONOS EXTRAORDINARIOS').");
     return;
   }
   
   var id = parseInt(sheet.getRange("C6").getValue());
   if (isNaN(id) || id <= 0) {
-    ui.alert("⚠️ Por favor ingrese un ID de crédito válido en la celda C6.");
+    ui.alert("[!] Por favor ingrese un ID de crédito válido en la celda C6.");
     return;
   }
   
@@ -1386,7 +1386,7 @@ function aplicarAbonoExtraordinario() {
     optUpper === "B" ||
     optUpper.indexOf("B:") === 0 ||
     optUpper.indexOf("B -") === 0 ||
-    optUpper.indexOf("🅱️") !== -1
+    optUpper.indexOf("[B]") !== -1
   );
   
   var esOpcionA = !esOpcionB && (
@@ -1396,11 +1396,11 @@ function aplicarAbonoExtraordinario() {
     optUpper === "A" ||
     optUpper.indexOf("A:") === 0 ||
     optUpper.indexOf("A -") === 0 ||
-    optUpper.indexOf("🅰️") !== -1
+    optUpper.indexOf("[A]") !== -1
   );
   
   if (!esOpcionA && !esOpcionB) {
-    ui.alert("⚠️ Por favor seleccione en C21 la Opción elegida por el cliente (Opción A o B).");
+    ui.alert("[!] Por favor seleccione en C21 la Opción elegida por el cliente (Opción A o B).");
     return;
   }
   
@@ -1408,7 +1408,7 @@ function aplicarAbonoExtraordinario() {
   var sheetAmort = getSheetFlexible(ss, "AMORTIZACIONES");
   
   if (!sheetFlujo) {
-    ui.alert("⚠️ Error: No se encontró la pestaña 'FLUJO PRESTAMOS'.");
+    ui.alert("[!] Error: No se encontró la pestaña 'FLUJO PRESTAMOS'.");
     return;
   }
   
@@ -1438,12 +1438,12 @@ function aplicarAbonoExtraordinario() {
   }
   
   if (!matched) {
-    ui.alert("⚠️ No se encontró el crédito con ID #" + id + " en 'FLUJO PRESTAMOS'.");
+    ui.alert("[!] No se encontró el crédito con ID #" + id + " en 'FLUJO PRESTAMOS'.");
     return;
   }
   
   if (pagoTotal <= 0) {
-    ui.alert("⚠️ Ingrese un valor pagado mayor a cero en la celda C19.");
+    ui.alert("[!] Ingrese un valor pagado mayor a cero en la celda C19.");
     return;
   }
   
@@ -1461,14 +1461,14 @@ function aplicarAbonoExtraordinario() {
   }
   
   var detalleOpcion = esOpcionA
-    ? "🅰️ OPCIÓN A (Reducir Plazo):\n" +
-      "• Cuota Fija: Se mantiene en " + fmtCop(sim.cuotaOrig) + "\n" +
-      "• Nuevo Plazo: " + sim.optA.totalMeses + " meses (Ahorro: " + sim.optA.ahorroMeses + " meses)\n" +
-      "• Ahorro en intereses: " + fmtCop(sim.optA.ahorroInteres)
-    : "🅱️ OPCIÓN B (Reducir Cuota):\n" +
-      "• Nueva Cuota Mensual: " + fmtCop(sim.optB.nuevaCuota) + " (Baja " + fmtCop(sim.optB.ahorroCuotaMensual) + "/mes)\n" +
-      "• Plazo: Se mantiene en " + sim.optB.totalMeses + " meses\n" +
-      "• Ahorro en intereses: " + fmtCop(sim.optB.ahorroInteres);
+    ? "[A] OPCIÓN A (Reducir Plazo):\n" +
+      "- Cuota Fija: Se mantiene en " + fmtCop(sim.cuotaOrig) + "\n" +
+      "- Nuevo Plazo: " + sim.optA.totalMeses + " meses (Ahorro: " + sim.optA.ahorroMeses + " meses)\n" +
+      "- Ahorro en intereses: " + fmtCop(sim.optA.ahorroInteres)
+    : "[B] OPCIÓN B (Reducir Cuota):\n" +
+      "- Nueva Cuota Mensual: " + fmtCop(sim.optB.nuevaCuota) + " (Baja " + fmtCop(sim.optB.ahorroCuotaMensual) + "/mes)\n" +
+      "- Plazo: Se mantiene en " + sim.optB.totalMeses + " meses\n" +
+      "- Ahorro en intereses: " + fmtCop(sim.optB.ahorroInteres);
   
   // Evitar doble conteo si el tesorero ya había registrado este pago en la columna Abonos (Col J)
   var esperadoSiYaIncluido = (kCuota - 1) * matched.cuota + pagoTotal;
@@ -1482,13 +1482,13 @@ function aplicarAbonoExtraordinario() {
   var confirm = ui.alert(
     "Confirmar Aplicación de Abono Extraordinario",
     "¿Desea confirmar y aplicar este pago extraordinario al sistema?\n\n" +
-    "• Participante: " + matched.nombre + " (ID #" + id + ")\n" +
-    "• Cuota de aplicación: #" + kCuota + " (Fecha: " + fechaPagoStr + ")\n" +
-    "• Valor Total Pagado: " + fmtCop(pagoTotal) + "\n" +
-    "• Abono Neto a Capital: " + fmtCop(sim.abonoKTotal) + "\n" +
-    "• Nuevo Saldo de Capital: " + fmtCop(sim.saldoPost) + "\n" +
-    "• Abonos en FLUJO PRESTAMOS: " + fmtCop(matched.abonos) + 
-    (yaIncluidoEnAbonos ? " (Ya incluía este abono)" : " ➔ Pasa a " + fmtCop(nuevosAbonosAcumulados)) + "\n\n" +
+    "- Participante: " + matched.nombre + " (ID #" + id + ")\n" +
+    "- Cuota de aplicación: #" + kCuota + " (Fecha: " + fechaPagoStr + ")\n" +
+    "- Valor Total Pagado: " + fmtCop(pagoTotal) + "\n" +
+    "- Abono Neto a Capital: " + fmtCop(sim.abonoKTotal) + "\n" +
+    "- Nuevo Saldo de Capital: " + fmtCop(sim.saldoPost) + "\n" +
+    "- Abonos en FLUJO PRESTAMOS: " + fmtCop(matched.abonos) + 
+    (yaIncluidoEnAbonos ? " (Ya incluía este abono)" : " -> Pasa a " + fmtCop(nuevosAbonosAcumulados)) + "\n\n" +
     detalleOpcion + "\n\n" +
     "Efectos al confirmar:\n" +
     "1. Se actualizarán intereses, cuota/plazo y abonos en FLUJO PRESTAMOS.\n" +
@@ -1538,12 +1538,12 @@ function aplicarAbonoExtraordinario() {
   
   // 3. Notificación de éxito
   ui.alert(
-    "✅ ¡Abono Extraordinario Aplicado con Éxito!\n\n" +
+    "[OK] ¡Abono Extraordinario Aplicado con Éxito!\n\n" +
     "El crédito de " + matched.nombre + " ha sido actualizado.\n" +
-    "• Nuevo Saldo Pendiente: " + fmtCop(Math.max(0, nuevoTotalPagar - nuevosAbonosAcumulados)) + "\n" +
+    "- Nuevo Saldo Pendiente: " + fmtCop(Math.max(0, nuevoTotalPagar - nuevosAbonosAcumulados)) + "\n" +
     (esOpcionA
-      ? "• Nuevo Plazo: " + nuevoPlazo + " meses (Se ahorró " + sim.optA.ahorroMeses + " meses)."
-      : "• Nueva Cuota Mensual: " + fmtCop(nuevaCuota) + " (Baja " + fmtCop(sim.optB.ahorroCuotaMensual) + " cada mes).") + "\n\n" +
+      ? "- Nuevo Plazo: " + nuevoPlazo + " meses (Se ahorró " + sim.optA.ahorroMeses + " meses)."
+      : "- Nueva Cuota Mensual: " + fmtCop(nuevaCuota) + " (Baja " + fmtCop(sim.optB.ahorroCuotaMensual) + " cada mes).") + "\n\n" +
     "El mensaje de WhatsApp con la nueva liquidación ya está listo en el Asistente para compartirlo."
   );
 }
