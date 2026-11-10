@@ -338,8 +338,9 @@ function repararTodasLasFormulas() {
     ]);
     var condCancel = 'REGEXMATCH(UPPER(L' + r + '), "CANCEL|PAGAD|FINALIZ")';
     var condSaldoK = 'AND(ISNUMBER(K' + r + '), K' + r + '<=5)';
+    var calcProporcional = 'IF(I' + r + '>0, MIN(H' + r + ', ROUND(J' + r + ' * (H' + r + ' / I' + r + '), 2)), 0)';
     var formulaM = '=IF(ISBLANK(A' + r + '), "", IF(OR(' +
-      condCancel + ', ' + condSaldoK + '), H' + r + ', 0))';
+      condCancel + ', ' + condSaldoK + '), H' + r + ', ' + calcProporcional + '))';
     formulasM.push([formulaM]);
   }
   
@@ -1526,8 +1527,9 @@ function aplicarAbonoExtraordinario() {
   );
   var condCancel = 'REGEXMATCH(UPPER(L' + rowFlujoIdx + '), "CANCEL|PAGAD|FINALIZ")';
   var condSaldoK = 'AND(ISNUMBER(K' + rowFlujoIdx + '), K' + rowFlujoIdx + '<=5)';
+  var calcProporcional = 'IF(I' + rowFlujoIdx + '>0, MIN(H' + rowFlujoIdx + ', ROUND(J' + rowFlujoIdx + ' * (H' + rowFlujoIdx + ' / I' + rowFlujoIdx + '), 2)), 0)';
   sheetFlujo.getRange(rowFlujoIdx, 13).setFormula(
-    '=IF(ISBLANK(A' + rowFlujoIdx + '), "", IF(OR(' + condCancel + ', ' + condSaldoK + '), H' + rowFlujoIdx + ', 0))'
+    '=IF(ISBLANK(A' + rowFlujoIdx + '), "", IF(OR(' + condCancel + ', ' + condSaldoK + '), H' + rowFlujoIdx + ', ' + calcProporcional + '))'
   );
   
   colorearFlujoPrestamos();
