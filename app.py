@@ -639,6 +639,8 @@ def normalize_name(name):
         return "ORLANDO TORRES"
     if "YULI" in n and "MENDEZ" in n:
         return "YULI MENDEZ PINILLA"
+    if "PINILLA" in n and ("EZPERANZA" in n or "ESPERANZA" in n):
+        return "ESPERANZA PINILLA"
     return n
 
 spanish_months_map = {1: "Ene", 2: "Feb", 3: "Mar", 4: "Abr", 5: "May", 6: "Jun", 7: "Jul", 8: "Ago", 9: "Sep", 10: "Oct", 11: "Nov", 12: "Dic"}
@@ -1367,8 +1369,122 @@ def load_data(url):
                 break
         except Exception:
             continue
-    
-    return df_resumen, df_ahorros, df_flujo, df_whatsapp, amort_tables, df_liquidaciones
+
+    liquidador_anual = parse_liquidador_anual_sheet(excel_file)
+
+    return df_resumen, df_ahorros, df_flujo, df_whatsapp, amort_tables, df_liquidaciones, liquidador_anual
+
+
+def parse_liquidador_anual_sheet(excel_file):
+    """Lee la pestaña oficial 'LIQUIDADOR ANUAL 2026' desde Google Sheets."""
+    def _num(val, default=0.0):
+        if val is None or (isinstance(val, float) and pd.isna(val)):
+            return default
+        if isinstance(val, bool):
+            return default
+        if isinstance(val, (int, float)):
+            return float(val)
+        s = str(val).strip().replace("$", "").replace(" ", "")
+        if not s or s.startswith("#"):
+            return default
+        if re.fullmatch(r"-?[\d.]+,\d+", s):
+            s = s.replace(".", "").replace(",", ".")
+        else:
+            s = s.replace(",", "")
+        try:
+            return float(s)
+        except ValueError:
+            return default
+
+    def _is_true(val):
+        if isinstance(val, bool):
+            return val
+        if val is None or (isinstance(val, float) and pd.isna(val)):
+            return False
+        return str(val).strip().upper() in ("TRUE", "1", "VERDADERO", "SI", "SÍ", "X")
+
+    try:
+        sheet_name = find_sheet_name(excel_file, ['LIQUIDADOR ANUAL 2026', 'LIQUIDADOR ANUAL'])
+    except ValueError:
+        return None
+
+    try:
+        df_raw = excel_file.parse(sheet_name, header=None)
+        if len(df_raw) < 15:
+            return None
+
+        corte = str(df_raw.iloc[2, 1]).strip() if pd.notna(df_raw.iloc[2, 1]) else ""
+        resumen = {
+            'int_bruto': _num(df_raw.iloc[5, 3]),
+            'int_retirados': _num(df_raw.iloc[6, 3]),
+            'bolsa_neta_intereses': _num(df_raw.iloc[7, 3]),
+            'total_ahorros_activos': _num(df_raw.iloc[8, 3]),
+            'intereses_netos_distribuir': _num(df_raw.iloc[5, 12]),
+            'total_eventos_realizados': _num(df_raw.iloc[6, 12]),
+            'rifas_retirados': _num(df_raw.iloc[7, 12]),
+            'total_excedentes_netos': _num(df_raw.iloc[8, 12]),
+        }
+
+        eventos = []
+        for c_idx in [5, 6, 7, 8]:
+            ev_name = str(df_raw.iloc[5, c_idx]).strip() if pd.notna(df_raw.iloc[5, c_idx]) else f"Evento {c_idx - 4}"
+            eventos.append({
+                'nombre': ev_name,
+                'utilidad': _num(df_raw.iloc[6, c_idx]),
+                'participantes': int(_num(df_raw.iloc[7, c_idx])),
+                'cuota': _num(df_raw.iloc[8, c_idx]),
+            })
+
+        start_r = 14
+        for r_idx in range(len(df_raw)):
+            v0 = df_raw.iloc[r_idx, 0]
+            v1 = df_raw.iloc[r_idx, 1]
+            if (pd.notna(v0) and str(v0).strip() == "#") or (pd.notna(v1) and str(v1).strip().upper() == "SOCIO ACTIVO"):
+                start_r = r_idx + 1
+                break
+
+        socios = []
+        for r_idx in range(start_r, len(df_raw)):
+            nom_raw = df_raw.iloc[r_idx, 1]
+            if pd.isna(nom_raw):
+                continue
+            nom = str(nom_raw).strip()
+            if not nom or "TOTAL" in nom.upper():
+                break
+
+            checks = [_is_true(df_raw.iloc[r_idx, c]) for c in [5, 6, 7, 8]]
+            eventos_detalle = []
+            for i, ev in enumerate(eventos):
+                chk = checks[i] if i < len(checks) else False
+                eventos_detalle.append({
+                    'nombre': ev['nombre'],
+                    'participo': chk,
+                    'cuota': ev['cuota'] if chk else 0.0,
+                    'cuota_base': ev['cuota'],
+                })
+
+            socios.append({
+                'id': int(_num(df_raw.iloc[r_idx, 0], len(socios) + 1)),
+                'nombre': nom,
+                'NormalizedSocio': normalize_name(nom),
+                'ahorro_oct': _num(df_raw.iloc[r_idx, 2]),
+                'pct_participacion': _num(df_raw.iloc[r_idx, 3]),
+                'intereses_ganados': _num(df_raw.iloc[r_idx, 4]),
+                'eventos_detalle': eventos_detalle,
+                'utilidad_eventos': _num(df_raw.iloc[r_idx, 9]),
+                'subtotal_bruto': _num(df_raw.iloc[r_idx, 10]),
+                'deducciones': _num(df_raw.iloc[r_idx, 11]),
+                'neto_pagar': _num(df_raw.iloc[r_idx, 12]),
+            })
+
+        return {
+            'corte': corte,
+            'resumen': resumen,
+            'eventos': eventos,
+            'socios': socios,
+        }
+    except Exception:
+        return None
 
 def render_fund_general_view(df_resumen, df_ahorros, df_flujo, full_people_list, df_liquidaciones=None):
     st.markdown("<h2 style='margin-bottom: 0px;'>📊 Estado Consolidado del Fondo de Vecinos</h2>", unsafe_allow_html=True)
@@ -2003,7 +2119,7 @@ def render_home_page(df_resumen, df_ahorros, df_flujo, df_whatsapp, full_people_
     with home_tab_fund:
         render_fund_general_view(df_resumen, df_ahorros, df_flujo, full_people_list, df_liquidaciones)
 
-def render_individual_page(selected_person, df_resumen, df_ahorros, df_flujo, df_whatsapp, amort_tables, full_people_list, socios_list, df_liquidaciones=None):
+def render_individual_page(selected_person, df_resumen, df_ahorros, df_flujo, df_whatsapp, amort_tables, full_people_list, socios_list, df_liquidaciones=None, liquidador_anual=None):
     norm_selected = normalize_name(selected_person)
     user_loans_for_type = df_flujo[df_flujo["NormalizedNombre"] == norm_selected].to_dict("records")
     user_status_eval = evaluate_participant_status(selected_person, df_ahorros, df_flujo, df_liquidaciones)
@@ -2270,6 +2386,64 @@ def render_individual_page(selected_person, df_resumen, df_ahorros, df_flujo, df
             </div>
             """, unsafe_allow_html=True)
 
+        # --- LIQUIDADOR ANUAL 2026 (POR SOCIO) ---
+        liq_socio = None
+        if liquidador_anual and liquidador_anual.get('socios'):
+            liq_socio = next((s for s in liquidador_anual['socios'] if s['NormalizedSocio'] == norm_selected), None)
+
+        if liq_socio:
+            corte_txt = liquidador_anual.get('corte') or "Liquidación Anual 2026"
+            st.markdown("<div class='section-title'>🎉 Liquidación Anual 2026 (Intereses y Eventos)</div>", unsafe_allow_html=True)
+            st.markdown(f"<p style='color: #94a3b8; font-size: 0.9rem; margin-top: -6px; margin-bottom: 12px;'>{corte_txt}</p>", unsafe_allow_html=True)
+
+            lc1, lc2, lc3 = st.columns(3)
+            with lc1:
+                st.markdown(f"""
+                <div class='summary-card summary-card-blue'>
+                    <span class='card-icon'>📈</span>
+                    <div class='card-label'>Intereses Ganados</div>
+                    <div class='card-value val-blue'>{fmt_money(liq_socio['intereses_ganados'], show_decimals=True)}</div>
+                    <p class='card-subtext'>{liq_socio['pct_participacion']*100:.2f}% sobre {fmt_money(liq_socio['ahorro_oct'])}</p>
+                </div>
+                """, unsafe_allow_html=True)
+            with lc2:
+                st.markdown(f"""
+                <div class='summary-card summary-card-purple'>
+                    <span class='card-icon'>🎟️</span>
+                    <div class='card-label'>Utilidad de Eventos</div>
+                    <div class='card-value val-purple'>{fmt_money(liq_socio['utilidad_eventos'])}</div>
+                    <p class='card-subtext'>Suma de eventos en los que participó</p>
+                </div>
+                """, unsafe_allow_html=True)
+            with lc3:
+                ded_note = f"Incluye -{fmt_money(liq_socio['deducciones'])} deducciones" if liq_socio['deducciones'] > 0 else "Intereses + Utilidad eventos"
+                st.markdown(f"""
+                <div class='summary-card summary-card-green'>
+                    <span class='card-icon'>💵</span>
+                    <div class='card-label'>Neto a Recibir</div>
+                    <div class='card-value val-green'>{fmt_money(liq_socio['neto_pagar'], show_decimals=True)}</div>
+                    <p class='card-subtext'>{ded_note}</p>
+                </div>
+                """, unsafe_allow_html=True)
+
+            ev_cols_ind = st.columns(len(liq_socio['eventos_detalle']))
+            for idx_e, ev in enumerate(liq_socio['eventos_detalle']):
+                with ev_cols_ind[idx_e]:
+                    if ev['participo']:
+                        st.markdown(f"""
+                        <div style='background: rgba(16, 185, 129, 0.12); border: 1px solid #10b981; border-radius: 10px; padding: 10px 12px; margin-top: 8px;'>
+                            <div style='font-size: 0.82rem; color: #e2e8f0; font-weight: 700;'>✅ {ev['nombre']}</div>
+                            <div style='font-size: 0.78rem; color: #34d399; margin-top: 2px;'>Participó · <b>+{fmt_money(ev['cuota'])}</b></div>
+                        </div>
+                        """, unsafe_allow_html=True)
+                    else:
+                        st.markdown(f"""
+                        <div style='background: rgba(30, 41, 59, 0.6); border: 1px solid #334155; border-radius: 10px; padding: 10px 12px; margin-top: 8px;'>
+                            <div style='font-size: 0.82rem; color: #94a3b8; font-weight: 600;'>❌ {ev['nombre']}</div>
+                            <div style='font-size: 0.78rem; color: #64748b; margin-top: 2px;'>No participó · <b>$0</b></div>
+                        </div>
+                        """, unsafe_allow_html=True)
+
         # --- SAVINGS BREAKDOWN (Clear tabular view without graph, clean for mobile) ---
         if is_socio and has_savings:
             st.markdown("<div class='section-title'>📁 Historial de Ahorros Mensuales</div>", unsafe_allow_html=True)
@@ -2443,11 +2617,435 @@ def render_individual_page(selected_person, df_resumen, df_ahorros, df_flujo, df
     with tab_fund:
         render_fund_general_view(df_resumen, df_ahorros, df_flujo, full_people_list, df_liquidaciones)
 
+# ==============================================================================
+# --- VISTA: LIQUIDADOR ANUAL DE UTILIDADES (DESDE EXCEL LIQUIDADOR ANUAL 2026) ---
+# ==============================================================================
+def _render_liquidador_whatsapp(active_names, liq_records_by_name, eventos_info, df_whatsapp, corte_label):
+    st.markdown("### 📱 3. Generar Notificación por WhatsApp para Cada Socio")
+    socio_sel = st.selectbox("Seleccione el socio para generar su comprobante de pago:", options=active_names)
+    if not socio_sel:
+        return
+    rec = liq_records_by_name[socio_sel]
+    phone_clean = ""
+    if df_whatsapp is not None and not df_whatsapp.empty and 'NormalizedNombre' in df_whatsapp.columns:
+        m_phone = df_whatsapp[df_whatsapp['NormalizedNombre'] == normalize_name(socio_sel)]
+        if not m_phone.empty and 'telefono' in m_phone.columns:
+            phone_clean = re.sub(r'\D', '', str(m_phone.iloc[0]['telefono']))
 
+    wa_text = "🏛️ *FONDO DE AHORRO AMIGOS DE LA MESA*\n"
+    wa_text += f"📅 *LIQUIDACIÓN ANUAL DE UTILIDADES ({corte_label})*\n"
+    wa_text += "-----------------------------------------\n"
+    wa_text += f"👤 *Socio:* {socio_sel}\n"
+    wa_text += f"💰 *Ahorro Acumulado:* {fmt_money(rec['ahorro_oct'])}\n"
+    wa_text += f"📊 *Porcentaje de Participación:* {rec['pct_participacion']*100:.2f}%\n\n"
+    wa_text += f"📈 *1. Intereses por Créditos:* {fmt_money(rec['intereses_ganados'], show_decimals=True)}\n"
+    wa_text += f"🎉 *2. Utilidad por Eventos/Rifas:* {fmt_money(rec['utilidad_eventos'])}\n"
+    for ev in rec['eventos_detalle']:
+        if ev['participo']:
+            wa_text += f"   • {ev['nombre']}: ✅ {fmt_money(ev['cuota'])}\n"
+        else:
+            wa_text += f"   • {ev['nombre']}: ❌ $0 (No participó)\n"
+    wa_text += f"\n💵 *Subtotal Excedentes:* {fmt_money(rec['subtotal_bruto'], show_decimals=True)}\n"
+    if rec['deducciones'] > 0:
+        wa_text += f"➖ *Deducciones / Gastos:* -{fmt_money(rec['deducciones'])}\n"
+    wa_text += "-----------------------------------------\n"
+    wa_text += f"✅ *VALOR NETO A RECIBIR:* *{fmt_money(rec['neto_pagar'], show_decimals=True)}*\n"
+    wa_text += "-----------------------------------------\n"
+    wa_text += "_¡Muchas gracias por su compromiso, ahorro y participación activa en nuestro Fondo Amigos de la Mesa!_"
+
+    st.text_area("Vista previa del mensaje:", value=wa_text, height=220)
+    encoded_wa = urllib.parse.quote(wa_text)
+    wa_url = f"https://wa.me/{phone_clean}?text={encoded_wa}" if phone_clean else f"https://wa.me/?text={encoded_wa}"
+    btn_label = f"📲 Enviar WhatsApp a {socio_sel} ({phone_clean})" if phone_clean else "📲 Enviar WhatsApp (Sin número guardado)"
+    st.markdown(f"<a href='{wa_url}' target='_blank' style='display: inline-block; padding: 10px 20px; background-color: #25D366; color: white; text-decoration: none; border-radius: 8px; font-weight: bold; margin-top: 8px;'>{btn_label}</a>", unsafe_allow_html=True)
+
+
+def render_liquidador_anual_page(df_resumen, df_ahorros, df_liquidaciones, df_whatsapp, socios_list, liquidador_anual=None):
+    if liquidador_anual and liquidador_anual.get('socios'):
+        res = liquidador_anual['resumen']
+        eventos = liquidador_anual['eventos']
+        socios = liquidador_anual['socios']
+        corte_txt = liquidador_anual.get('corte') or "Reparto Equitativo de Excedentes e Intereses"
+
+        st.markdown("<h2 style='margin-bottom: 0px;'>💰 Liquidador Anual de Utilidades 2026</h2>", unsafe_allow_html=True)
+        st.markdown(f"<p style='color: #94a3b8; font-size: 1rem; margin-top: 4px;'>{corte_txt} · Datos sincronizados desde la pestaña <b>LIQUIDADOR ANUAL 2026</b>.</p>", unsafe_allow_html=True)
+
+        bolsa_eventos_neta = res['total_eventos_realizados'] + res['rifas_retirados']
+        col_m1, col_m2, col_m3, col_m4 = st.columns(4)
+        with col_m1:
+            st.markdown(f"""
+            <div style='background: #1e293b; padding: 16px; border-radius: 8px; border-left: 4px solid #3b82f6;'>
+                <div style='color: #94a3b8; font-size: 0.85rem; font-weight: bold;'>AHORROS SOCIOS ACTIVOS</div>
+                <div style='color: #60a5fa; font-size: 1.4rem; font-weight: bold; margin-top: 4px;'>{fmt_money(res['total_ahorros_activos'])}</div>
+                <div style='color: #64748b; font-size: 0.75rem; margin-top: 4px;'>{len(socios)} socios activos</div>
+            </div>
+            """, unsafe_allow_html=True)
+        with col_m2:
+            st.markdown(f"""
+            <div style='background: #1e293b; padding: 16px; border-radius: 8px; border-left: 4px solid #10b981;'>
+                <div style='color: #94a3b8; font-size: 0.85rem; font-weight: bold;'>BOLSA INTERESES (NETA)</div>
+                <div style='color: #34d399; font-size: 1.4rem; font-weight: bold; margin-top: 4px;'>{fmt_money(res['bolsa_neta_intereses'], show_decimals=True)}</div>
+                <div style='color: #64748b; font-size: 0.75rem; margin-top: 4px;'>Bruto: {fmt_money(res['int_bruto'])} | Retirados: {fmt_money(abs(res['int_retirados']))}</div>
+            </div>
+            """, unsafe_allow_html=True)
+        with col_m3:
+            st.markdown(f"""
+            <div style='background: #1e293b; padding: 16px; border-radius: 8px; border-left: 4px solid #8b5cf6;'>
+                <div style='color: #94a3b8; font-size: 0.85rem; font-weight: bold;'>BOLSA EVENTOS Y RIFAS</div>
+                <div style='color: #a78bfa; font-size: 1.4rem; font-weight: bold; margin-top: 4px;'>{fmt_money(bolsa_eventos_neta)}</div>
+                <div style='color: #64748b; font-size: 0.75rem; margin-top: 4px;'>Realizados: {fmt_money(res['total_eventos_realizados'])} | Retirados: {fmt_money(abs(res['rifas_retirados']))}</div>
+            </div>
+            """, unsafe_allow_html=True)
+        with col_m4:
+            st.markdown(f"""
+            <div style='background: #1e293b; padding: 16px; border-radius: 8px; border-left: 4px solid #f59e0b;'>
+                <div style='color: #94a3b8; font-size: 0.85rem; font-weight: bold;'>TOTAL EXCEDENTES NETOS</div>
+                <div style='color: #fbbf24; font-size: 1.4rem; font-weight: bold; margin-top: 4px;'>{fmt_money(res['total_excedentes_netos'], show_decimals=True)}</div>
+                <div style='color: #64748b; font-size: 0.75rem; margin-top: 4px;'>A repartir entre los {len(socios)} socios</div>
+            </div>
+            """, unsafe_allow_html=True)
+
+        st.markdown("<br/>", unsafe_allow_html=True)
+        st.markdown("### 🎯 1. Control de Actividades y Eventos (Según Excel)")
+        ev_cols = st.columns(len(eventos))
+        for idx_ev, ev in enumerate(eventos):
+            with ev_cols[idx_ev]:
+                st.markdown(f"""
+                <div style='background: #0f172a; padding: 12px 14px; border-radius: 8px; border: 1px solid #334155;'>
+                    <div style='font-size: 0.92rem; color: #f1f5f9; font-weight: bold;'>{ev['nombre']}</div>
+                    <div style='font-size: 0.82rem; color: #94a3b8; margin-top: 6px;'>Utilidad Neta: <b style='color: #e2e8f0;'>{fmt_money(ev['utilidad'])}</b></div>
+                    <div style='font-size: 0.82rem; color: #94a3b8;'>Participantes: <b style='color: #f1f5f9;'>{ev['participantes']}</b></div>
+                    <div style='font-size: 0.88rem; color: #34d399; font-weight: bold; margin-top: 4px;'>Cuota c/u: {fmt_money(ev['cuota'])}</div>
+                </div>
+                """, unsafe_allow_html=True)
+
+        st.markdown("<br/>", unsafe_allow_html=True)
+        st.markdown("### 📊 2. Cuadro de Liquidación y Participación por Socio")
+
+        csv_rows = []
+        disp_rows = []
+        for s in socios:
+            csv_item = {
+                '#': s['id'],
+                'Socio': s['nombre'],
+                'Ahorro Base': s['ahorro_oct'],
+                '% Participación': s['pct_participacion'] * 100,
+                'Intereses Ganados': s['intereses_ganados'],
+            }
+            disp_item = {
+                '#': s['id'],
+                'Socio': s['nombre'],
+                'Ahorro Base': fmt_money(s['ahorro_oct']),
+                '% Part.': f"{s['pct_participacion'] * 100:.2f}%",
+                'Intereses': fmt_money(s['intereses_ganados'], show_decimals=True),
+            }
+            for ev in s['eventos_detalle']:
+                csv_item[ev['nombre']] = ev['cuota']
+                disp_item[ev['nombre']] = f"✅ {fmt_money(ev['cuota'])}" if ev['participo'] else "❌ $0"
+            csv_item.update({
+                'Utilidad Eventos': s['utilidad_eventos'],
+                'Subtotal Bruto': s['subtotal_bruto'],
+                'Deducciones': s['deducciones'],
+                'NETO A PAGAR': s['neto_pagar'],
+            })
+            disp_item.update({
+                'Eventos': fmt_money(s['utilidad_eventos']),
+                'Subtotal': fmt_money(s['subtotal_bruto'], show_decimals=True),
+                'Deducciones': fmt_money(s['deducciones']),
+                'NETO A PAGAR': fmt_money(s['neto_pagar'], show_decimals=True),
+            })
+            csv_rows.append(csv_item)
+            disp_rows.append(disp_item)
+
+        df_csv = pd.DataFrame(csv_rows)
+        df_disp = pd.DataFrame(disp_rows)
+        st.dataframe(df_disp, use_container_width=True, hide_index=True)
+
+        st.markdown(f"""
+        <div style='background: #0f172a; padding: 12px 20px; border-radius: 8px; border: 1px solid #334155; display: flex; flex-wrap: wrap; gap: 12px; justify-content: space-between; align-items: center; margin-top: 10px;'>
+            <div><b>TOTALES LIQUIDACIÓN:</b></div>
+            <div>Intereses: <b style='color: #60a5fa;'>{fmt_money(df_csv['Intereses Ganados'].sum(), show_decimals=True)}</b></div>
+            <div>Eventos: <b style='color: #c084fc;'>{fmt_money(df_csv['Utilidad Eventos'].sum())}</b></div>
+            <div>GRAN TOTAL A PAGAR: <b style='color: #34d399; font-size: 1.1rem;'>{fmt_money(df_csv['NETO A PAGAR'].sum(), show_decimals=True)}</b></div>
+        </div>
+        """, unsafe_allow_html=True)
+
+        st.download_button(
+            label="📥 Descargar Reporte de Liquidación Anual (CSV / Excel)",
+            data=df_csv.to_csv(index=False).encode('utf-8'),
+            file_name="Liquidacion_Anual_Fondo_Amigos_de_la_Mesa_2026.csv",
+            mime="text/csv"
+        )
+
+        st.markdown("<br/>", unsafe_allow_html=True)
+        active_names = [s['nombre'] for s in socios]
+        liq_by_name = {s['nombre']: s for s in socios}
+        _render_liquidador_whatsapp(active_names, liq_by_name, eventos, df_whatsapp, corte_txt)
+        return
+
+    st.warning("⚠️ No se encontró la pestaña 'LIQUIDADOR ANUAL 2026' en Google Sheets; usando cálculo de respaldo.")
+    st.markdown("<h2 style='margin-bottom: 0px;'>💰 Liquidador Anual de Utilidades (Respaldo)</h2>", unsafe_allow_html=True)
+    st.markdown("<p style='color: #94a3b8; font-size: 1rem; margin-top: 4px;'>Reparto equitativo y transparente de excedentes: intereses por % de ahorro y utilidades de eventos según logística trabajada.</p>", unsafe_allow_html=True)
+    
+    # 1. Obtener métricas base desde df_resumen
+    metrics = parse_fund_metrics(df_resumen)
+    int_ganados_bruto = metrics.get('int_ganados_val', 1989277.47)
+    util_eventos_bruto = metrics.get('util_eventos_val', 3475000.0)
+    
+    # Deducciones a retirados ya pagadas en HISTORIAL LIQUIDACIONES
+    int_pagados_retirados = 37522.40
+    rifas_pagadas_retiradas = 200000.0
+    if df_liquidaciones is not None and not df_liquidaciones.empty:
+        if 'Intereses Ganados' in df_liquidaciones.columns:
+            val_int_liq = df_liquidaciones['Intereses Ganados'].dropna().sum()
+            if val_int_liq > 0:
+                int_pagados_retirados = float(val_int_liq)
+        if 'Utilidad Rifas' in df_liquidaciones.columns:
+            val_rif_liq = df_liquidaciones['Utilidad Rifas'].dropna().sum()
+            if val_rif_liq > 0:
+                rifas_pagadas_retiradas = float(val_rif_liq)
+            
+    int_disponible_neto = max(0.0, int_ganados_bruto - int_pagados_retirados)
+    eventos_disponible_neto = max(0.0, util_eventos_bruto - rifas_pagadas_retiradas)
+    
+    # 2. Filtrar socios activos y calcular ahorro al 31 de octubre
+    ignore_cols = ['Socio', 'Aporte Base', 'Total Anual', 'NormalizedSocio']
+    month_cols = [c for c in df_ahorros.columns if c not in ignore_cols and not str(c).startswith('Unnamed:')]
+    # Los primeros 19 meses corresponden a pagos hasta el corte del 31 de Octubre de 2026
+    oct_month_cols = month_cols[:19]
+    
+    active_records = []
+    for idx, row in df_ahorros.iterrows():
+        s_name = str(row.get('Socio', '')).strip()
+        if not s_name or any(w in s_name.upper() for w in ['TOTAL', 'SUMA', 'MENSUAL']):
+            continue
+        row_str = " ".join([str(v) for v in row.values]).lower()
+        if 'retiro' in row_str or 'retirado' in row_str:
+            continue
+        if df_liquidaciones is not None and not df_liquidaciones.empty and 'NormalizedSocio' in df_liquidaciones.columns:
+            if normalize_name(s_name) in df_liquidaciones['NormalizedSocio'].values:
+                continue
+                
+        # Sumar aportes hasta el 31 de octubre
+        ahorro_oct = 0.0
+        for m_col in oct_month_cols:
+            val_cell = row.get(m_col)
+            try:
+                if pd.notna(val_cell) and str(val_cell).strip() not in ('', ' '):
+                    ahorro_oct += float(val_cell)
+            except (ValueError, TypeError):
+                pass
+                
+        active_records.append({
+            'Socio': s_name,
+            'Ahorro_Oct': ahorro_oct
+        })
+        
+    df_activos = pd.DataFrame(active_records)
+    tot_ahorro_activos = df_activos['Ahorro_Oct'].sum() if not df_activos.empty else 1.0
+    df_activos['Pct_Participacion'] = df_activos['Ahorro_Oct'] / tot_ahorro_activos
+    df_activos['Interes_Ganado'] = df_activos['Pct_Participacion'] * int_disponible_neto
+    
+    # --- TARJETAS DE RESUMEN EJECUTIVO ---
+    col_m1, col_m2, col_m3, col_m4 = st.columns(4)
+    with col_m1:
+        st.markdown(f"""
+        <div style='background: #1e293b; padding: 16px; border-radius: 8px; border-left: 4px solid #3b82f6;'>
+            <div style='color: #94a3b8; font-size: 0.85rem; font-weight: bold;'>AHORROS SOCIOS ACTIVOS</div>
+            <div style='color: #60a5fa; font-size: 1.4rem; font-weight: bold; margin-top: 4px;'>{fmt_money(tot_ahorro_activos)}</div>
+            <div style='color: #64748b; font-size: 0.75rem; margin-top: 4px;'>{len(df_activos)} socios al 31-Oct-2026</div>
+        </div>
+        """, unsafe_allow_html=True)
+    with col_m2:
+        st.markdown(f"""
+        <div style='background: #1e293b; padding: 16px; border-radius: 8px; border-left: 4px solid #10b981;'>
+            <div style='color: #94a3b8; font-size: 0.85rem; font-weight: bold;'>BOLSA INTERESES (NETA)</div>
+            <div style='color: #34d399; font-size: 1.4rem; font-weight: bold; margin-top: 4px;'>{fmt_money(int_disponible_neto, show_decimals=True)}</div>
+            <div style='color: #64748b; font-size: 0.75rem; margin-top: 4px;'>Bruto: {fmt_money(int_ganados_bruto)} | -Retirados</div>
+        </div>
+        """, unsafe_allow_html=True)
+    with col_m3:
+        st.markdown(f"""
+        <div style='background: #1e293b; padding: 16px; border-radius: 8px; border-left: 4px solid #8b5cf6;'>
+            <div style='color: #94a3b8; font-size: 0.85rem; font-weight: bold;'>BOLSA EVENTOS Y RIFAS</div>
+            <div style='color: #a78bfa; font-size: 1.4rem; font-weight: bold; margin-top: 4px;'>{fmt_money(eventos_disponible_neto)}</div>
+            <div style='color: #64748b; font-size: 0.75rem; margin-top: 4px;'>4 Actividades realizadas en 2026</div>
+        </div>
+        """, unsafe_allow_html=True)
+    with col_m4:
+        st.markdown(f"""
+        <div style='background: #1e293b; padding: 16px; border-radius: 8px; border-left: 4px solid #f59e0b;'>
+            <div style='color: #94a3b8; font-size: 0.85rem; font-weight: bold;'>TOTAL EXCEDENTES NETOS</div>
+            <div style='color: #fbbf24; font-size: 1.4rem; font-weight: bold; margin-top: 4px;'>{fmt_money(int_disponible_neto + eventos_disponible_neto, show_decimals=True)}</div>
+            <div style='color: #64748b; font-size: 0.75rem; margin-top: 4px;'>A repartir a final de año</div>
+        </div>
+        """, unsafe_allow_html=True)
+        
+    st.markdown("<br/>", unsafe_allow_html=True)
+    
+    # 3. CONTROL DE ASISTENCIA Y LOGÍSTICA DE EVENTOS
+    st.markdown("### 🎯 1. Asignación de Logística por Evento")
+    st.markdown("Seleccione los socios que colaboraron activamente en la logística de cada actividad para repartir equitativamente la utilidad de cada una:")
+    
+    eventos_info = [
+        {"id": "ev_rifa1", "nombre": "🎟️ Rifa 1 (11-Abr)", "utilidad": 1500000.0, "default_all": True},
+        {"id": "ev_rifa2", "nombre": "🎟️ Rifa 2 (05-Sep)", "utilidad": 1500000.0, "default_all": True},
+        {"id": "ev_asado1", "nombre": "🥩 Asado 1 (10-Oct)", "utilidad": 285000.0, "default_all": False},
+        {"id": "ev_asado2", "nombre": "🥩 Asado 2 (31-Oct)", "utilidad": 190000.0, "default_all": False}
+    ]
+    
+    active_names = df_activos['Socio'].tolist()
+    
+    ev_cols = st.columns(4)
+    event_participation = {}
+    
+    for idx_ev, ev in enumerate(eventos_info):
+        with ev_cols[idx_ev]:
+            default_sel = active_names if ev['default_all'] else []
+            selected_socios = st.multiselect(
+                f"{ev['nombre']} — {fmt_money(ev['utilidad'])}",
+                options=active_names,
+                default=default_sel,
+                key=f"ms_{ev['id']}"
+            )
+            n_part = len(selected_socios)
+            cuota = (ev['utilidad'] / n_part) if n_part > 0 else 0.0
+            st.markdown(f"""
+            <div style='background: #0f172a; padding: 8px 12px; border-radius: 6px; border: 1px solid #334155; margin-top: 6px;'>
+                <div style='font-size: 0.8rem; color: #94a3b8;'>Participantes: <b style='color: #f1f5f9;'>{n_part}</b></div>
+                <div style='font-size: 0.85rem; color: #34d399; font-weight: bold;'>Cuota c/u: {fmt_money(cuota)}</div>
+            </div>
+            """, unsafe_allow_html=True)
+            event_participation[ev['id']] = {
+                'selected': set(selected_socios),
+                'cuota': cuota,
+                'nombre': ev['nombre'],
+                'utilidad': ev['utilidad']
+            }
+            
+    st.markdown("<br/>", unsafe_allow_html=True)
+    
+    # 4. TABLA CONSOLIDADA DE LIQUIDACIÓN
+    st.markdown("### 📊 2. Cuadro de Liquidación Consolidado por Socio")
+    
+    liq_rows = []
+    for idx, r in df_activos.iterrows():
+        s_nom = r['Socio']
+        ahorro = r['Ahorro_Oct']
+        pct = r['Pct_Participacion']
+        interes = r['Interes_Ganado']
+        
+        # Calcular ganancias por eventos
+        r1_val = event_participation['ev_rifa1']['cuota'] if s_nom in event_participation['ev_rifa1']['selected'] else 0.0
+        r2_val = event_participation['ev_rifa2']['cuota'] if s_nom in event_participation['ev_rifa2']['selected'] else 0.0
+        a1_val = event_participation['ev_asado1']['cuota'] if s_nom in event_participation['ev_asado1']['selected'] else 0.0
+        a2_val = event_participation['ev_asado2']['cuota'] if s_nom in event_participation['ev_asado2']['selected'] else 0.0
+        tot_eventos = r1_val + r2_val + a1_val + a2_val
+        
+        subtotal = interes + tot_eventos
+        deducciones = 0.0
+        neto = max(0.0, subtotal - deducciones)
+        
+        liq_rows.append({
+            '#': idx + 1,
+            'Socio': s_nom,
+            'Ahorro al 31-Oct': ahorro,
+            '% Participación': pct * 100,
+            'Intereses Ganados': interes,
+            'Rifa 1 (11-Abr)': r1_val,
+            'Rifa 2 (05-Sep)': r2_val,
+            'Asado 1 (10-Oct)': a1_val,
+            'Asado 2 (31-Oct)': a2_val,
+            'Total Eventos': tot_eventos,
+            'Subtotal Bruto': subtotal,
+            'Deducciones': deducciones,
+            'NETO A PAGAR': neto
+        })
+        
+    df_liq_res = pd.DataFrame(liq_rows)
+    
+    df_display = df_liq_res.copy()
+    df_display['Ahorro al 31-Oct'] = df_display['Ahorro al 31-Oct'].apply(lambda v: fmt_money(v))
+    df_display['% Participación'] = df_display['% Participación'].apply(lambda v: f"{v:.3f}%")
+    df_display['Intereses Ganados'] = df_display['Intereses Ganados'].apply(lambda v: fmt_money(v, show_decimals=True))
+    df_display['Total Eventos'] = df_display['Total Eventos'].apply(lambda v: fmt_money(v))
+    df_display['Subtotal Bruto'] = df_display['Subtotal Bruto'].apply(lambda v: fmt_money(v, show_decimals=True))
+    df_display['Deducciones'] = df_display['Deducciones'].apply(lambda v: fmt_money(v))
+    df_display['NETO A PAGAR'] = df_display['NETO A PAGAR'].apply(lambda v: fmt_money(v, show_decimals=True))
+    
+    st.dataframe(
+        df_display[['#', 'Socio', 'Ahorro al 31-Oct', '% Participación', 'Intereses Ganados', 'Total Eventos', 'Subtotal Bruto', 'Deducciones', 'NETO A PAGAR']],
+        use_container_width=True,
+        hide_index=True
+    )
+    
+    st.markdown(f"""
+    <div style='background: #0f172a; padding: 12px 20px; border-radius: 8px; border: 1px solid #334155; display: flex; justify-content: space-between; align-items: center; margin-top: 10px;'>
+        <div><b>TOTALES A DISTRIBUIR:</b></div>
+        <div>Intereses: <b style='color: #60a5fa;'>{fmt_money(df_liq_res['Intereses Ganados'].sum(), show_decimals=True)}</b></div>
+        <div>Eventos: <b style='color: #c084fc;'>{fmt_money(df_liq_res['Total Eventos'].sum())}</b></div>
+        <div>GRAN TOTAL A PAGAR: <b style='color: #34d399; font-size: 1.1rem;'>{fmt_money(df_liq_res['NETO A PAGAR'].sum(), show_decimals=True)}</b></div>
+    </div>
+    """, unsafe_allow_html=True)
+    
+    csv_bytes = df_liq_res.to_csv(index=False).encode('utf-8')
+    st.download_button(
+        label="📥 Descargar Reporte de Liquidación Anual (CSV / Excel)",
+        data=csv_bytes,
+        file_name="Liquidacion_Anual_Fondo_Amigos_de_la_Mesa_2026.csv",
+        mime="text/csv"
+    )
+    
+    st.markdown("<br/>", unsafe_allow_html=True)
+    
+    # 5. GENERADOR DE COMPROBANTE / MENSAJE DE WHATSAPP INDIVIDUAL
+    st.markdown("### 📱 3. Generar Notificación por WhatsApp para Cada Socio")
+    socio_sel = st.selectbox("Seleccione el socio para generar su comprobante de pago:", options=active_names)
+    
+    if socio_sel:
+        row_s = df_liq_res[df_liq_res['Socio'] == socio_sel].iloc[0]
+        
+        phone_clean = ""
+        if df_whatsapp is not None and not df_whatsapp.empty and 'NormalizedNombre' in df_whatsapp.columns:
+            m_phone = df_whatsapp[df_whatsapp['NormalizedNombre'] == normalize_name(socio_sel)]
+            if not m_phone.empty and 'telefono' in m_phone.columns:
+                phone_clean = re.sub(r'\\D', '', str(m_phone.iloc[0]['telefono']))
+                
+        wa_text = f"🏛️ *FONDO DE AHORRO AMIGOS DE LA MESA*\\n"
+        wa_text += f"📅 *LIQUIDACIÓN ANUAL DE UTILIDADES (CORTE 31/OCT/2026)*\\n"
+        wa_text += f"-----------------------------------------\\n"
+        wa_text += f"👤 *Socio:* {socio_sel}\\n"
+        wa_text += f"💰 *Ahorro Acumulado (al 31-Oct):* {fmt_money(row_s['Ahorro al 31-Oct'])}\\n"
+        wa_text += f"📊 *Porcentaje de Participación:* {row_s['% Participación']:.3f}%\\n\\n"
+        wa_text += f"📈 *1. Intereses por Créditos:* {fmt_money(row_s['Intereses Ganados'], show_decimals=True)}\\n"
+        wa_text += f"🎉 *2. Utilidad por Eventos/Rifas:* {fmt_money(row_s['Total Eventos'])}\\n"
+        
+        for ev in eventos_info:
+            ev_id = ev['id']
+            if socio_sel in event_participation[ev_id]['selected']:
+                c_val = event_participation[ev_id]['cuota']
+                wa_text += f"   • {ev['nombre']}: ✅ {fmt_money(c_val)}\\n"
+            else:
+                wa_text += f"   • {ev['nombre']}: ❌ $0 (Sin logística)\\n"
+                
+        wa_text += f"\\n💵 *Subtotal Excedentes:* {fmt_money(row_s['Subtotal Bruto'], show_decimals=True)}\\n"
+        if row_s['Deducciones'] > 0:
+            wa_text += f"➖ *Deducciones / Gastos:* -{fmt_money(row_s['Deducciones'])}\\n"
+        wa_text += f"-----------------------------------------\\n"
+        wa_text += f"✅ *VALOR NETO A RECIBIR:* *{fmt_money(row_s['NETO A PAGAR'], show_decimals=True)}*\\n"
+        wa_text += f"-----------------------------------------\\n"
+        wa_text += f"_¡Muchas gracias por su compromiso, ahorro y participación activa en nuestro Fondo Amigos de la Mesa!_"
+        
+        st.text_area("Vista previa del mensaje:", value=wa_text, height=220)
+        
+        encoded_wa = urllib.parse.quote(wa_text)
+        wa_url = f"https://wa.me/{phone_clean}?text={encoded_wa}" if phone_clean else f"https://wa.me/?text={encoded_wa}"
+        btn_label = f"📲 Enviar WhatsApp a {socio_sel} ({phone_clean})" if phone_clean else "📲 Enviar WhatsApp (Sin número guardado)"
+        st.markdown(f"<a href='{wa_url}' target='_blank' style='display: inline-block; padding: 10px 20px; background-color: #25D366; color: white; text-decoration: none; border-radius: 8px; font-weight: bold; margin-top: 8px;'>{btn_label}</a>", unsafe_allow_html=True)
 
 # Run data loading
 try:
-    df_resumen, df_ahorros, df_flujo, df_whatsapp, amort_tables, df_liquidaciones = load_data(SHEET_URL)
+    df_resumen, df_ahorros, df_flujo, df_whatsapp, amort_tables, df_liquidaciones, liquidador_anual = load_data(SHEET_URL)
     data_loaded = True
 except Exception as e:
     st.error(f"Error al cargar los datos de Google Sheets: {e}")
@@ -2480,7 +3078,7 @@ if data_loaded:
         
     nav_mode = st.sidebar.radio(
         label="Navegación",
-        options=["🏠 Inicio y Resumen General", "👤 Consulta Individual"],
+        options=["🏠 Inicio y Resumen General", "👤 Consulta Individual", "💰 Liquidador Anual 2026"],
         key="nav_mode",
         label_visibility="collapsed"
     )
@@ -2500,6 +3098,10 @@ if data_loaded:
         
         person_info = compute_person_financials(selected_person, df_ahorros, df_flujo, df_whatsapp, socios_list, df_resumen, df_liquidaciones, amort_tables=amort_tables)
         st.sidebar.markdown(f"<div style='text-align: center; margin-top: 10px; display: flex; flex-direction: column; gap: 6px; align-items: center;'><span class='{person_info['user_badge_class']}'>{person_info['user_type_label']}</span>{person_info['user_status_eval']['overall_badge']}</div>", unsafe_allow_html=True)
+    elif nav_mode == "💰 Liquidador Anual 2026":
+        st.sidebar.markdown("---")
+        st.sidebar.markdown("### 💰 Cierre Anual 2026:")
+        st.sidebar.markdown("Liquidador oficial por % de participación y logística de eventos según la pestaña **LIQUIDADOR ANUAL 2026**.")
     else:
         selected_person = full_people_list[0] if full_people_list else ""
         st.sidebar.markdown("---")
@@ -2520,8 +3122,10 @@ if data_loaded:
         
     if nav_mode == "🏠 Inicio y Resumen General":
         render_home_page(df_resumen, df_ahorros, df_flujo, df_whatsapp, full_people_list, socios_list, df_liquidaciones, amort_tables=amort_tables)
+    elif nav_mode == "👤 Consulta Individual":
+        render_individual_page(selected_person, df_resumen, df_ahorros, df_flujo, df_whatsapp, amort_tables, full_people_list, socios_list, df_liquidaciones, liquidador_anual=liquidador_anual)
     else:
-        render_individual_page(selected_person, df_resumen, df_ahorros, df_flujo, df_whatsapp, amort_tables, full_people_list, socios_list, df_liquidaciones)
+        render_liquidador_anual_page(df_resumen, df_ahorros, df_liquidaciones, df_whatsapp, socios_list, liquidador_anual=liquidador_anual)
 
     # Footer
     st.markdown("---")

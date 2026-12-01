@@ -438,6 +438,8 @@ function onOpen() {
     .addSeparator()
     .addItem(" Aplicar Liquidación a Resumen General (C23)", "aplicarLiquidacionAResumen")
     .addSeparator()
+    .addItem("📊 Generar / Actualizar LIQUIDADOR ANUAL 2026", "crearPestanaLiquidadorAnual")
+    .addSeparator()
     .addItem(" Actualizar Amortizaciones Anteriores al Sistema Francés",
              "actualizarAmortizacionesAnteriores")
     .addItem("Configurar Fila de Liquidaciones en RESUMEN GENERAL",
@@ -1685,4 +1687,263 @@ function reconstruirTablaAmortizacionConAbono(sheetAmort, matchedLoan, kCuota, f
     sheetAmort.getRange(startDataRow + kCuota, 1, 1, 5).setBackground("#fef08a").setFontWeight("bold");
   }
 }
+
+/**
+ * ============================================================================
+ * LIQUIDADOR ANUAL DE UTILIDADES (CORTE 31 DE OCTUBRE)
+ * Distribuye:
+ * 1. Intereses cobrados por % de ahorro al corte del 31 de octubre.
+ * 2. Utilidad de eventos y rifas según casillas de verificación de logística.
+ * ============================================================================
+ */
+function crearPestanaLiquidadorAnual() {
+  var ss = SpreadsheetApp.getActiveSpreadsheet();
+  var sheetName = "LIQUIDADOR ANUAL 2026";
+  var sheet = ss.getSheetByName(sheetName);
+  
+  if (!sheet) {
+    sheet = ss.insertSheet(sheetName);
+    sheet.setTabColor("#2563eb");
+  }
+  
+  // Limpiar contenido previo para reconstruir ordenado
+  sheet.clear();
+  sheet.clearFormats();
+  
+  // 1. TÍTULO Y SUBTÍTULO
+  sheet.getRange("B2:M2").merge();
+  sheet.getRange("B2").setValue("FONDO DE AHORRO AMIGOS DE LA MESA — LIQUIDADOR ANUAL DE UTILIDADES")
+    .setBackground("#1e3a8a")
+    .setFontColor("#ffffff")
+    .setFontSize(14)
+    .setFontWeight("bold")
+    .setHorizontalAlignment("center")
+    .setVerticalAlignment("middle");
+  sheet.setRowHeight(2, 35);
+  
+  sheet.getRange("B3:M3").merge();
+  sheet.getRange("B3").setValue("Reparto Equitativo de Excedentes e Intereses — Corte Oficial al 31 de Octubre de 2026")
+    .setBackground("#0f172a")
+    .setFontColor("#94a3b8")
+    .setFontSize(10)
+    .setFontStyle("italic")
+    .setHorizontalAlignment("center")
+    .setVerticalAlignment("middle");
+  sheet.setRowHeight(3, 22);
+  
+  // 2. PARÁMETROS: TARJETA 1 - BOLSA DE INTERESES (B5:D9)
+  sheet.getRange("B5:D5").merge();
+  sheet.getRange("B5").setValue("1. BOLSA DE INTERESES DE CRÉDITOS")
+    .setBackground("#2563eb")
+    .setFontColor("#ffffff")
+    .setFontSize(10)
+    .setFontWeight("bold")
+    .setHorizontalAlignment("center");
+    
+  sheet.getRange("B6:C6").merge().setValue("Total Intereses Cobrados (Bruto):");
+  sheet.getRange("D6").setFormula("='RESUMEN GENERAL'!C6").setNumberFormat("$#,##0.00").setFontWeight("bold");
+  
+  sheet.getRange("B7:C7").merge().setValue("(-) Intereses Pagados a Retirados:");
+  sheet.getRange("D7").setValue(-37522.40).setNumberFormat("$#,##0.00").setFontColor("#dc2626");
+  
+  sheet.getRange("B8:C8").merge().setValue("(=) BOLSA NETA INTERESES A REPARTIR:");
+  sheet.getRange("D8").setFormula("=D6+D7").setNumberFormat("$#,##0.00").setFontWeight("bold").setFontColor("#1e3a8a");
+  sheet.getRange("B8:D8").setBackground("#dbeafe");
+  
+  sheet.getRange("B9:C9").merge().setValue("Total Ahorros Socios Activos (31-Oct):");
+  sheet.getRange("D9").setFormula("=C32").setNumberFormat("$#,##0").setFontWeight("bold");
+  sheet.getRange("B6:C9").setFontSize(9);
+  sheet.getRange("D6:D9").setHorizontalAlignment("right");
+  
+  // PARÁMETROS: TARJETA 2 - EVENTOS Y RIFAS (E5:I9)
+  sheet.getRange("F5:I5").merge();
+  sheet.getRange("F5").setValue("2. CONTROL DE ACTIVIDADES Y EVENTOS")
+    .setBackground("#7c3aed")
+    .setFontColor("#ffffff")
+    .setFontSize(10)
+    .setFontWeight("bold")
+    .setHorizontalAlignment("center");
+    
+  sheet.getRange("E6").setValue("Concepto:").setFontWeight("bold").setFontSize(8).setFontColor("#475569");
+  sheet.getRange("E7").setValue("Utilidad Neta:").setFontWeight("bold").setFontSize(8).setFontColor("#475569");
+  sheet.getRange("E8").setValue("Participantes:").setFontWeight("bold").setFontSize(8).setFontColor("#475569");
+  sheet.getRange("E9").setValue("Cuota x Persona:").setFontWeight("bold").setFontSize(8).setFontColor("#047857");
+  
+  var evCols = [
+    {col: "F", name: "Rifa 1 (11-Abr)", val: 1500000},
+    {col: "G", name: "Rifa 2 (05-Sep)", val: 1500000},
+    {col: "H", name: "Asado 1 (10-Oct)", val: 285000},
+    {col: "I", name: "Asado 2 (31-Oct)", val: 190000}
+  ];
+  
+  evCols.forEach(function(ev) {
+    sheet.getRange(ev.col + "6").setValue(ev.name).setFontWeight("bold").setFontSize(9).setHorizontalAlignment("center");
+    sheet.getRange(ev.col + "7").setValue(ev.val).setNumberFormat("$#,##0").setFontWeight("bold").setFontSize(9).setHorizontalAlignment("center");
+    sheet.getRange(ev.col + "8").setFormula("=COUNTIF(" + ev.col + "15:" + ev.col + "31, TRUE)")
+      .setFontWeight("bold").setFontColor("#7c3aed").setHorizontalAlignment("center");
+    sheet.getRange(ev.col + "9").setFormula("=IF(" + ev.col + "8=0, 0, " + ev.col + "7/" + ev.col + "8)")
+      .setNumberFormat("$#,##0").setFontWeight("bold").setFontColor("#047857").setBackground("#ecfdf5").setHorizontalAlignment("center");
+  });
+  
+  // PARÁMETROS: TARJETA 3 - RESUMEN GENERAL (K5:M9)
+  sheet.getRange("K5:M5").merge();
+  sheet.getRange("K5").setValue("3. RESUMEN EXCEDENTES")
+    .setBackground("#059669")
+    .setFontColor("#ffffff")
+    .setFontSize(10)
+    .setFontWeight("bold")
+    .setHorizontalAlignment("center");
+    
+  sheet.getRange("K6:L6").merge().setValue("Intereses Netos a Distribuir:");
+  sheet.getRange("M6").setFormula("=D8").setNumberFormat("$#,##0.00").setFontWeight("bold").setHorizontalAlignment("right");
+  
+  sheet.getRange("K7:L7").merge().setValue("Total Eventos Realizados:");
+  sheet.getRange("M7").setFormula("=SUM(F7:I7)").setNumberFormat("$#,##0").setFontWeight("bold").setHorizontalAlignment("right");
+  
+  sheet.getRange("K8:L8").merge().setValue("(-) Rifas ya Pagadas a Retirados:");
+  sheet.getRange("M8").setValue(-200000).setNumberFormat("$#,##0").setFontColor("#dc2626").setHorizontalAlignment("right");
+  
+  sheet.getRange("K9:L9").merge().setValue("TOTAL EXCEDENTES NETOS:");
+  sheet.getRange("M9").setFormula("=M6+M7+M8").setNumberFormat("$#,##0.00").setFontWeight("bold").setFontSize(10).setFontColor("#047857").setHorizontalAlignment("right");
+  sheet.getRange("K9:M9").setBackground("#ecfdf5");
+  sheet.getRange("K6:L9").setFontSize(9);
+  
+  // 3. ENCABEZADOS DE LA TABLA PRINCIPAL (Fila 14)
+  var headers = [
+    ["#", 35],
+    ["Socio Activo", 190],
+    ["Ahorro al 31-Oct", 125],
+    ["% Participación", 110],
+    ["Intereses Ganados", 130],
+    ["Rifa 1 (11-Abr)", 110],
+    ["Rifa 2 (05-Sep)", 110],
+    ["Asado 1 (10-Oct)", 115],
+    ["Asado 2 (31-Oct)", 115],
+    ["Utilidad Eventos", 125],
+    ["Subtotal Bruto", 125],
+    ["Deducciones", 100],
+    ["NETO A PAGAR", 140]
+  ];
+  
+  var colLetters = ["A", "B", "C", "D", "E", "F", "G", "H", "I", "J", "K", "L", "M"];
+  for (var i = 0; i < headers.length; i++) {
+    var cL = colLetters[i];
+    sheet.getRange(cL + "14").setValue(headers[i][0])
+      .setBackground("#1e293b")
+      .setFontColor("#ffffff")
+      .setFontWeight("bold")
+      .setFontSize(9)
+      .setHorizontalAlignment("center")
+      .setVerticalAlignment("middle")
+      .setWrap(true);
+    sheet.setColumnWidth(i + 1, headers[i][1]);
+  }
+  sheet.setRowHeight(14, 28);
+  
+  // Socios activos y sus filas exactas en CONTROL AHORRO
+  var socios = [
+    {nombre: "ESPERANZA PINILLA", rowCA: 5},
+    {nombre: "TERESA PAEZ", rowCA: 6},
+    {nombre: "NORALICE MENDOZA", rowCA: 7},
+    {nombre: "LICETH BENAVIDES", rowCA: 8},
+    {nombre: "ALBA PUENTES", rowCA: 9},
+    {nombre: "CESAR PAEZ", rowCA: 11},
+    {nombre: "ALEJANDRO BAUTISTA", rowCA: 12},
+    {nombre: "ORLANDO TORRES", rowCA: 13},
+    {nombre: "ANDRES HERNANDEZ", rowCA: 14},
+    {nombre: "MARCOS SUAREZ", rowCA: 15},
+    {nombre: "LUIS E MENDOZA", rowCA: 16},
+    {nombre: "SERGIO NUÑEZ", rowCA: 17},
+    {nombre: "JUAN C BAQUERO", rowCA: 18},
+    {nombre: "DAVID L DIAZ", rowCA: 19},
+    {nombre: "ANGELO MARTINEZ", rowCA: 20},
+    {nombre: "YULI MENDEZ", rowCA: 22},
+    {nombre: "YEFERSON BAQUERO", rowCA: 23}
+  ];
+  
+  var startRow = 15;
+  for (var sIdx = 0; sIdx < socios.length; sIdx++) {
+    var r = startRow + sIdx;
+    var s = socios[sIdx];
+    
+    sheet.getRange("A" + r).setValue(sIdx + 1).setHorizontalAlignment("center").setFontSize(9);
+    sheet.getRange("B" + r).setValue(s.nombre).setFontWeight("bold").setFontSize(9);
+    
+    // Ahorro hasta 31 de Octubre (Cols C a U en CONTROL AHORRO)
+    sheet.getRange("C" + r).setFormula("=SUM('CONTROL AHORRO'!C" + s.rowCA + ":U" + s.rowCA + ")")
+      .setNumberFormat("$#,##0").setHorizontalAlignment("right").setFontSize(9);
+      
+    // % de Participación
+    sheet.getRange("D" + r).setFormula("=C" + r + "/$C$32")
+      .setNumberFormat("0.000%").setHorizontalAlignment("right").setFontSize(9);
+      
+    // Intereses ganados
+    sheet.getRange("E" + r).setFormula("=D" + r + "*$D$8")
+      .setNumberFormat("$#,##0.00").setHorizontalAlignment("right").setFontSize(9);
+      
+    // Utilidad Eventos
+    sheet.getRange("J" + r).setFormula("=IF(F" + r + ", $F$9, 0) + IF(G" + r + ", $G$9, 0) + IF(H" + r + ", $H$9, 0) + IF(I" + r + ", $I$9, 0)")
+      .setNumberFormat("$#,##0").setHorizontalAlignment("right").setFontSize(9);
+      
+    // Subtotal Bruto
+    sheet.getRange("K" + r).setFormula("=E" + r + "+J" + r)
+      .setNumberFormat("$#,##0.00").setHorizontalAlignment("right").setFontSize(9);
+      
+    // Deducciones
+    sheet.getRange("L" + r).setValue(0).setNumberFormat("$#,##0").setHorizontalAlignment("right").setFontSize(9);
+    
+    // NETO A PAGAR
+    sheet.getRange("M" + r).setFormula("=K" + r + "-L" + r)
+      .setNumberFormat("$#,##0.00").setHorizontalAlignment("right").setFontWeight("bold").setFontSize(10)
+      .setFontColor("#047857").setBackground("#ecfdf5");
+      
+    sheet.setRowHeight(r, 22);
+  }
+  
+  // Insertar casillas de verificación interactivas en F15:I31
+  sheet.getRange("F15:I31").insertCheckboxes();
+  
+  // Marcar por defecto TRUE en rifas a los que estaban activos y FALSE en asados
+  for (var sIdx = 0; sIdx < socios.length; sIdx++) {
+    var r = startRow + sIdx;
+    if (socios[sIdx].rowCA <= 18) {
+      sheet.getRange("F" + r).setValue(true);
+      sheet.getRange("G" + r).setValue(true);
+    } else {
+      sheet.getRange("F" + r).setValue(false);
+      sheet.getRange("G" + r).setValue(false);
+    }
+    sheet.getRange("H" + r).setValue(false);
+    sheet.getRange("I" + r).setValue(false);
+  }
+  
+  // FILA DE TOTALES (Fila 32)
+  var totRow = 32;
+  sheet.getRange("A" + totRow).setValue("");
+  sheet.getRange("B" + totRow).setValue("TOTALES GENERALES").setFontWeight("bold").setHorizontalAlignment("center").setFontSize(9);
+  sheet.getRange("C" + totRow).setFormula("=SUM(C15:C31)").setNumberFormat("$#,##0").setFontWeight("bold").setHorizontalAlignment("right");
+  sheet.getRange("D" + totRow).setFormula("=SUM(D15:D31)").setNumberFormat("0.00%").setFontWeight("bold").setHorizontalAlignment("right");
+  sheet.getRange("E" + totRow).setFormula("=SUM(E15:E31)").setNumberFormat("$#,##0.00").setFontWeight("bold").setHorizontalAlignment("right");
+  
+  sheet.getRange("F" + totRow).setFormula("=COUNTIF(F15:F31, TRUE)").setFontWeight("bold").setHorizontalAlignment("center");
+  sheet.getRange("G" + totRow).setFormula("=COUNTIF(G15:G31, TRUE)").setFontWeight("bold").setHorizontalAlignment("center");
+  sheet.getRange("H" + totRow).setFormula("=COUNTIF(H15:H31, TRUE)").setFontWeight("bold").setHorizontalAlignment("center");
+  sheet.getRange("I" + totRow).setFormula("=COUNTIF(I15:I31, TRUE)").setFontWeight("bold").setHorizontalAlignment("center");
+  
+  sheet.getRange("J" + totRow).setFormula("=SUM(J15:J31)").setNumberFormat("$#,##0").setFontWeight("bold").setHorizontalAlignment("right");
+  sheet.getRange("K" + totRow).setFormula("=SUM(K15:K31)").setNumberFormat("$#,##0.00").setFontWeight("bold").setHorizontalAlignment("right");
+  sheet.getRange("L" + totRow).setFormula("=SUM(L15:L31)").setNumberFormat("$#,##0").setFontWeight("bold").setHorizontalAlignment("right");
+  sheet.getRange("M" + totRow).setFormula("=SUM(M15:M31)").setNumberFormat("$#,##0.00").setFontWeight("bold").setFontSize(11)
+    .setFontColor("#047857").setBackground("#ecfdf5").setHorizontalAlignment("right");
+    
+  sheet.getRange("A" + totRow + ":L" + totRow).setBackground("#f1f5f9");
+  sheet.setRowHeight(totRow, 25);
+  
+  // Bordes elegantes
+  sheet.getRange("A14:M32").setBorder(true, true, true, true, true, true, "#cbd5e1", SpreadsheetApp.BorderStyle.SOLID);
+  sheet.getRange("A32:M32").setBorder(true, true, true, true, null, null, "#0f172a", SpreadsheetApp.BorderStyle.DOUBLE);
+  
+  SpreadsheetApp.getUi().alert("✅ Liquidador Anual 2026 generado con éxito en la pestaña 'LIQUIDADOR ANUAL 2026'.");
+}
+
 
