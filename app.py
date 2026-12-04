@@ -8,6 +8,9 @@ import datetime
 import urllib.parse
 import urllib.request
 import io
+import json
+import os
+import urllib.error
 from PIL import Image, ImageDraw, ImageFont
 
 # Load local logo image for favicon and sidebar
@@ -3043,6 +3046,231 @@ def render_liquidador_anual_page(df_resumen, df_ahorros, df_liquidaciones, df_wh
         btn_label = f"📲 Enviar WhatsApp a {socio_sel} ({phone_clean})" if phone_clean else "📲 Enviar WhatsApp (Sin número guardado)"
         st.markdown(f"<a href='{wa_url}' target='_blank' style='display: inline-block; padding: 10px 20px; background-color: #25D366; color: white; text-decoration: none; border-radius: 8px; font-weight: bold; margin-top: 8px;'>{btn_label}</a>", unsafe_allow_html=True)
 
+
+def _portal_api_request(path: str, api_key: str, method: str = "GET", payload: dict | None = None) -> dict:
+    base_url = os.getenv("PORTAL_API_URL", "https://portal-amigosdelamesa-production.up.railway.app").rstrip("/")
+    url = f"{base_url}{path}"
+    data_bytes = json.dumps(payload).encode("utf-8") if payload is not None else None
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Accept": "application/json",
+    }
+    if data_bytes is not None:
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, data=data_bytes, headers=headers, method=method)
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        return json.loads(resp.read().decode("utf-8"))
+
+
+def render_portal_admin_page():
+    st.markdown("""
+    <div style='background: linear-gradient(135deg, #1e3a8a 0%, #0f172a 100%); border: 1.5px solid #3b82f6; border-radius: 16px; padding: 20px 24px; margin-bottom: 20px;'>
+        <span style='background: #3b82f6; color: white; padding: 4px 12px; border-radius: 20px; font-size: 0.75rem; font-weight: 700; text-transform: uppercase;'>ADMINISTRACIÓN DEL PORTAL</span>
+        <h1 style='color: white; margin: 8px 0 4px 0; font-size: 1.9rem; font-weight: 800;'>🔑 Gestión de Claves y Recuperación</h1>
+        <p style='color: #94a3b8; font-size: 0.95rem; margin: 0;'>Restablece el PIN / contraseña de cualquier participante del Portal de Participantes en cualquier momento.</p>
+    </div>
+    """, unsafe_allow_html=True)
+
+    env_api_key = os.getenv("PORTAL_ADMIN_KEY", "").strip()
+    env_admin_pass = os.getenv("ADMIN_DASHBOARD_PASS", "").strip()
+
+    if "portal_admin_token" not in st.session_state:
+        st.session_state["portal_admin_token"] = ""
+
+    if not st.session_state["portal_admin_token"]:
+        st.info("Por seguridad, ingresa tu clave de administrador para gestionar los accesos del portal.")
+        with st.form("portal_admin_unlock"):
+            entered = st.text_input(
+                "Clave de administrador" if (env_api_key and env_admin_pass) else "Clave API de administrador del portal (ADMIN_API_KEY)",
+                type="password",
+                placeholder="••••••••••••",
+            )
+            submitted = st.form_submit_button("🔓 Desbloquear gestión de claves", type="primary")
+            if submitted:
+                entered = (entered or "").strip()
+                if not entered:
+                    st.error("Ingresa la clave de administrador.")
+                else:
+                    candidate_token = ""
+                    if env_api_key and env_admin_pass:
+                        if entered == env_admin_pass:
+                            candidate_token = env_api_key
+                        else:
+                            st.error("Clave de administrador incorrecta.")
+                    elif env_api_key:
+                        if entered == env_api_key:
+                            candidate_token = env_api_key
+                        else:
+                            st.error("Clave de administrador incorrecta.")
+                    else:
+                        candidate_token = entered
+
+                    if candidate_token:
+                        try:
+                            _portal_api_request("/api/admin/users", candidate_token)
+                            st.session_state["portal_admin_token"] = candidate_token
+                            st.rerun()
+                        except urllib.error.HTTPError as e:
+                            if e.code in (401, 403):
+                                st.error("Clave API rechazada por el portal. Verifica el valor de ADMIN_API_KEY.")
+                            else:
+                                st.error(f"Error del portal ({e.code}): {e.reason}")
+                        except Exception as e:
+                            st.error(f"No se pudo conectar con el portal: {e}")
+        return
+
+    token = st.session_state["portal_admin_token"]
+    top_c1, top_c2 = st.columns([3, 1])
+    with top_c1:
+        if st.button("🔄 Actualizar estado de usuarios"):
+            st.rerun()
+    with top_c2:
+        if st.button("🔒 Bloquear sección"):
+            st.session_state["portal_admin_token"] = ""
+            st.session_state.pop("last_portal_reset", None)
+            st.rerun()
+
+    try:
+        data = _portal_api_request("/api/admin/users", token)
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            st.session_state["portal_admin_token"] = ""
+            st.error("La sesión administrativa expiró o la clave cambió. Ingresa de nuevo.")
+            return
+        st.error(f"Error consultando el portal ({e.code}): {e.reason}")
+        return
+    except Exception as e:
+        st.error(f"Error conectando con el portal: {e}")
+        return
+
+    users = data.get("users", [])
+    pending_requests = data.get("pending_requests", [])
+
+    if "last_portal_reset" in st.session_state and st.session_state["last_portal_reset"]:
+        info = st.session_state["last_portal_reset"]
+        st.success(info["message"])
+        msg_wa = (
+            f"Hola {info['nombre']}, ya restablecí tu acceso en el Portal de Participantes (Amigos de la Mesa). "
+            f"Ingresa con tu celular ({info['phone']}) en https://portal-amigosdelamesa-production.up.railway.app/ "
+            f"{info['extra']}"
+        )
+        wa_url = f"https://wa.me/57{info['phone']}?text={urllib.parse.quote(msg_wa)}"
+        st.markdown(
+            f"<a href='{wa_url}' target='_blank' style='display: inline-block; padding: 10px 18px; background-color: #25D366; color: white; text-decoration: none; border-radius: 8px; font-weight: bold; margin-bottom: 14px;'>📲 Avisar por WhatsApp a {info['nombre']}</a>",
+            unsafe_allow_html=True,
+        )
+
+    if pending_requests:
+        st.markdown("### 📩 Solicitudes pendientes de restablecimiento")
+        for req_item in pending_requests:
+            p_phone = req_item.get("phone", "")
+            p_name = req_item.get("nombre") or p_phone
+            p_time = req_item.get("requested_at", "")
+            col_a, col_b = st.columns([3, 1])
+            with col_a:
+                st.warning(f"**{p_name}** · Celular: `{p_phone}` · Solicitado: {p_time} UTC")
+            with col_b:
+                if st.button("🔄 Borrar PIN ahora", key=f"quick_reset_{p_phone}", type="primary", use_container_width=True):
+                    try:
+                        _portal_api_request("/api/admin/reset-pin", token, method="POST", payload={"phone": p_phone})
+                        st.session_state["last_portal_reset"] = {
+                            "phone": p_phone,
+                            "nombre": p_name,
+                            "message": f"✅ PIN borrado para {p_name} ({p_phone}). Al ingresar creará una nueva contraseña.",
+                            "extra": "para crear tu nueva contraseña/PIN de 4 dígitos.",
+                        }
+                        st.rerun()
+                    except Exception as exc:
+                        st.error(f"No se pudo restablecer: {exc}")
+
+    st.markdown("### 🛠️ Restablecer clave de cualquier participante")
+    if not users:
+        st.info("No hay participantes registrados en el portal.")
+        return
+
+    search = st.text_input("🔎 Buscar por nombre o celular:", placeholder="Ej. Teresa o 314...").strip().lower()
+    filtered = [
+        u for u in users
+        if not search or search in u["nombre"].lower() or search in u["phone"]
+    ]
+
+    if not filtered:
+        st.info("No se encontraron participantes con ese filtro.")
+        return
+
+    def _status_label(u: dict) -> str:
+        if u.get("needs_new_pin"):
+            return "🔄 Pendiente crear nuevo PIN"
+        if u.get("has_pin"):
+            return "🔒 Con PIN activo"
+        return "⚠️ Sin PIN configurado"
+
+    options_map = {
+        f"{u['nombre']} — {u['phone']} ({_status_label(u)})": u
+        for u in filtered
+    }
+    selected_label = st.selectbox("Selecciona el participante:", list(options_map.keys()))
+    selected_user = options_map[selected_label]
+
+    col_m1, col_m2 = st.columns(2)
+    with col_m1:
+        reset_mode = st.radio(
+            "Acción a realizar:",
+            [
+                "Borrar PIN actual (el usuario creará uno nuevo al ingresar)",
+                "Asignar un PIN temporal de 4 dígitos",
+            ],
+        )
+    temp_pin = ""
+    with col_m2:
+        if reset_mode.startswith("Asignar"):
+            temp_pin = st.text_input("Nuevo PIN temporal (4 dígitos):", max_chars=4, placeholder="Ej. 4829")
+        else:
+            st.caption("Al borrar el PIN, la próxima vez que la persona ingrese su celular en el portal irá directo a crear una nueva contraseña de 4 dígitos.")
+
+    if st.button("✅ Aplicar restablecimiento de clave", type="primary"):
+        payload = {"phone": selected_user["phone"]}
+        if reset_mode.startswith("Asignar"):
+            if not re.fullmatch(r"\d{4}", temp_pin.strip()):
+                st.error("El PIN temporal debe tener exactamente 4 dígitos numéricos.")
+                st.stop()
+            payload["new_pin"] = temp_pin.strip()
+
+        try:
+            res = _portal_api_request("/api/admin/reset-pin", token, method="POST", payload=payload)
+            if res.get("action") == "set":
+                st.session_state["last_portal_reset"] = {
+                    "phone": selected_user["phone"],
+                    "nombre": selected_user["nombre"],
+                    "message": f"✅ PIN temporal asignado a {selected_user['nombre']} ({selected_user['phone']}).",
+                    "extra": f"con tu PIN temporal ({temp_pin.strip()}) y luego cámbialo en 'Cambiar mi PIN'.",
+                }
+            else:
+                st.session_state["last_portal_reset"] = {
+                    "phone": selected_user["phone"],
+                    "nombre": selected_user["nombre"],
+                    "message": f"✅ Acceso restablecido para {selected_user['nombre']} ({selected_user['phone']}). Ya puede crear una nueva contraseña.",
+                    "extra": "para crear tu nueva contraseña/PIN de 4 dígitos.",
+                }
+            st.rerun()
+        except urllib.error.HTTPError as e:
+            st.error(f"Error del portal ({e.code}): {e.read().decode('utf-8', errors='ignore')}")
+        except Exception as e:
+            st.error(f"No se pudo conectar con el portal: {e}")
+
+    st.markdown("### 📋 Estado general de participantes en el portal")
+    df_status = pd.DataFrame([
+        {
+            "Participante": u["nombre"],
+            "Celular": u["phone"],
+            "Estado PIN": _status_label(u),
+            "Solicitud de ayuda": "📩 Pendiente" if u.get("pending_reset") else "—",
+            "Bloqueo temporal": f"⏳ {u['locked_seconds'] // 60 + 1} min" if u.get("locked_seconds", 0) > 0 else "No",
+        }
+        for u in filtered
+    ])
+    st.dataframe(df_status, hide_index=True, use_container_width=True)
+
 # Run data loading
 try:
     df_resumen, df_ahorros, df_flujo, df_whatsapp, amort_tables, df_liquidaciones, liquidador_anual = load_data(SHEET_URL)
@@ -3078,7 +3306,12 @@ if data_loaded:
         
     nav_mode = st.sidebar.radio(
         label="Navegación",
-        options=["🏠 Inicio y Resumen General", "👤 Consulta Individual", "💰 Liquidador Anual 2026"],
+        options=[
+            "🏠 Inicio y Resumen General",
+            "👤 Consulta Individual",
+            "💰 Liquidador Anual 2026",
+            "🔑 Gestión de Claves del Portal",
+        ],
         key="nav_mode",
         label_visibility="collapsed"
     )
@@ -3102,6 +3335,10 @@ if data_loaded:
         st.sidebar.markdown("---")
         st.sidebar.markdown("### 💰 Cierre Anual 2026:")
         st.sidebar.markdown("Liquidador oficial por % de participación y logística de eventos según la pestaña **LIQUIDADOR ANUAL 2026**.")
+    elif nav_mode == "🔑 Gestión de Claves del Portal":
+        st.sidebar.markdown("---")
+        st.sidebar.markdown("### 🔑 Gestión de Claves:")
+        st.sidebar.markdown("Restablece el acceso de participantes del [Portal de Participantes](https://portal-amigosdelamesa-production.up.railway.app/).")
     else:
         selected_person = full_people_list[0] if full_people_list else ""
         st.sidebar.markdown("---")
@@ -3124,6 +3361,8 @@ if data_loaded:
         render_home_page(df_resumen, df_ahorros, df_flujo, df_whatsapp, full_people_list, socios_list, df_liquidaciones, amort_tables=amort_tables)
     elif nav_mode == "👤 Consulta Individual":
         render_individual_page(selected_person, df_resumen, df_ahorros, df_flujo, df_whatsapp, amort_tables, full_people_list, socios_list, df_liquidaciones, liquidador_anual=liquidador_anual)
+    elif nav_mode == "🔑 Gestión de Claves del Portal":
+        render_portal_admin_page()
     else:
         render_liquidador_anual_page(df_resumen, df_ahorros, df_liquidaciones, df_whatsapp, socios_list, liquidador_anual=liquidador_anual)
 
